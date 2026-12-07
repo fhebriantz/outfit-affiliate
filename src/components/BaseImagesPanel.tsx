@@ -57,7 +57,7 @@ export default function BaseImagesPanel() {
             </p>
           ) : (
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {files.map((name) => (
+              {files.map((name, i) => (
                 <div key={name} className="space-y-1">
                   <button
                     onClick={() => setPreview(name)}
@@ -71,6 +71,9 @@ export default function BaseImagesPanel() {
                       decoding="async"
                       className="aspect-[3/4] w-full object-cover"
                     />
+                    <span className="absolute left-1 top-1 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-bold text-white">
+                      Base {i + 1}
+                    </span>
                     <div className="absolute inset-x-0 bottom-0 truncate bg-black/10 px-1.5 py-1 text-center text-[10px] text-white">
                       {name}
                     </div>
@@ -105,7 +108,7 @@ export default function BaseImagesPanel() {
               className="block max-h-[80vh] max-w-full object-contain"
             />
             <div className="absolute inset-x-0 bottom-0 truncate bg-black/10 px-3 py-2 text-center text-sm text-white">
-              {preview}
+              Base {files.indexOf(preview) + 1} · {preview}
             </div>
           </div>
           <div
