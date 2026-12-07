@@ -25,6 +25,8 @@ create table if not exists public.postings (
 -- Tambah kolom untuk instalasi lama (aman dijalankan ulang).
 alter table public.postings add column if not exists drive_url text;
 alter table public.postings add column if not exists archived_at timestamptz;
+-- Hook/judul sampul carousel (dipakai tombol "Carousel otomatis" di halaman Collage).
+alter table public.postings add column if not exists hook text;
 
 -- ---------- Tabel: items ----------
 create table if not exists public.items (
