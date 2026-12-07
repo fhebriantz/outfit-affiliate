@@ -352,8 +352,18 @@ export default function PostingEditorPage() {
     }
   }
 
-  // Buka Google Drive di tab baru + salin nama folder (label) ke clipboard.
+  // Link folder Drive postingan (kalau drive_url berisi URL, bukan penanda lama "done").
+  const driveLink = /^https?:\/\//i.test((posting?.drive_url ?? '').trim())
+    ? (posting?.drive_url ?? '').trim()
+    : ''
+
+  // Buka folder Drive postingan langsung kalau link-nya sudah ada.
+  // Kalau belum: buka My Drive + salin nama folder (label) ke clipboard.
   async function openDrive() {
+    if (driveLink) {
+      window.open(driveLink, '_blank', 'noopener')
+      return
+    }
     const folderName = posting?.label || (posting ? formatTanggalIndo(posting.tanggal) : '')
     try {
       if (navigator.clipboard && window.isSecureContext && folderName) {
@@ -666,22 +676,34 @@ export default function PostingEditorPage() {
             type="button"
             onClick={openDrive}
             className="btn-secondary shrink-0 whitespace-nowrap"
-            title="Buka Google Drive & salin nama folder"
+            title={driveLink ? 'Buka folder Drive postingan ini' : 'Buka Google Drive & salin nama folder'}
           >
-            Buka Drive
+            {driveLink ? 'Buka folder Drive' : 'Buka Drive'}
           </button>
         </div>
+        <input
+          key={posting.drive_url ?? ''}
+          type="url"
+          className="input w-full text-sm"
+          placeholder="Tempel link folder Drive (https://drive.google.com/drive/folders/...)"
+          defaultValue={driveLink}
+          onBlur={(e) => {
+            const v = e.target.value.trim()
+            if (v !== driveLink) savePosting({ drive_url: v || null })
+          }}
+        />
         <label className="flex items-center gap-2 text-sm text-gray-700">
           <input
             type="checkbox"
             checked={Boolean((posting.drive_url ?? '').trim())}
-            onChange={(e) => savePosting({ drive_url: e.target.checked ? 'done' : null })}
+            onChange={(e) => savePosting({ drive_url: e.target.checked ? driveLink || 'done' : null })}
           />
           Sudah di-generate
         </label>
         <p className="text-xs text-gray-400">
-          Hasil generate disimpan di 1 folder Drive yang sama. Tombol “Buka Drive” menyalin nama folder
-          ({posting.label || formatTanggalIndo(posting.tanggal)}) ke clipboard.
+          {driveLink
+            ? 'Tombol di atas langsung membuka folder Drive postingan ini.'
+            : `Belum ada link folder. Tombol “Buka Drive” membuka My Drive dan menyalin nama folder (${posting.label || formatTanggalIndo(posting.tanggal)}) ke clipboard.`}
         </p>
       </section>
 
