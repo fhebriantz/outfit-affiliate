@@ -11,6 +11,7 @@ export interface Posting {
   caption_hashtags: string | null
   catatan: string | null
   drive_url: string | null
+  hook: string | null
   status: PostingStatus
   archived_at: string | null
   created_at: string

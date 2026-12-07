@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useToast } from '../context/ToastContext'
 import { useAuth } from '../context/AuthContext'
-import { getSettings, listAllItems, listPostings } from '../lib/db'
+import { getSettings, listAllItems, listPostings, updatePosting } from '../lib/db'
+import { imagePublicUrl, listImages } from '../lib/images'
 import { buildCaption, buildMultiCaption, formatTanggalIndo, itemCode } from '../lib/format'
 import { DEFAULT_HASHTAGS } from '../lib/types'
 import type { Item, Posting } from '../lib/types'
@@ -40,6 +41,13 @@ const zoomStepIndex = (scale: number): number => {
 }
 const TEXT_FONT = '"Outfit", sans-serif'
 const TEXT_WEIGHT = 300
+const SERIF_FONT = '"Cinzel", serif'
+const SERIF_WEIGHT = 400
+const WATERMARK = '-ziyafits-'
+/** String font canvas untuk sebuah label (sans Outfit default, atau serif untuk judul sampul). */
+function labelFont(l: { size: number; font?: 'sans' | 'serif' }, size = l.size): string {
+  return l.font === 'serif' ? `${SERIF_WEIGHT} ${size}px ${SERIF_FONT}` : `${TEXT_WEIGHT} ${size}px ${TEXT_FONT}`
+}
 
 type Ratio = { key: string; label: string; w: number; h: number }
 const RATIOS: Ratio[] = [
@@ -101,6 +109,8 @@ interface Label {
   y: number
   size: number
   color: 'white' | 'black'
+  font?: 'sans' | 'serif'
+  align?: 'left' | 'center'
 }
 const DEFAULT_LABEL_TEXT = '•-----A '
 
@@ -214,15 +224,16 @@ function drawSlide(ctx: CanvasRenderingContext2D, slide: Slide, dims: { w: numbe
   for (const l of slide.labels) {
     const px = l.x * W
     const py = l.y * H
-    ctx.font = `${TEXT_WEIGHT} ${l.size}px ${TEXT_FONT}`
-    ctx.textAlign = 'left'
+    ctx.font = labelFont(l)
+    const centered = l.align === 'center'
+    ctx.textAlign = centered ? 'center' : 'left'
     ctx.textBaseline = 'middle'
     const lines = l.text.split('\n')
     const lineH = l.size * 1.2
     let maxW = 0
     lines.forEach((ln) => (maxW = Math.max(maxW, ctx.measureText(ln).width)))
     const rect = {
-      x: px - 8,
+      x: (centered ? px - maxW / 2 : px) - 8,
       y: py - l.size / 2 - 6,
       w: Math.max(maxW, 24) + 16,
       h: lineH * lines.length + 12,
@@ -305,6 +316,13 @@ export default function CollagePage() {
   const [itemsByPosting, setItemsByPosting] = useState<Record<string, Item[]>>({})
   const [defaultHashtags, setDefaultHashtags] = useState(DEFAULT_HASHTAGS)
   const [captionPostingIds, setCaptionPostingIds] = useState<string[]>([])
+  const [hookText, setHookText] = useState('')
+  const [autoBusy, setAutoBusy] = useState(false)
+  const firstCaptionPosting = postings.find((p) => p.id === captionPostingIds[0])
+  // Isi hook dari postingan pertama yang dipilih (bisa diedit sebelum dibuat).
+  useEffect(() => {
+    setHookText(firstCaptionPosting?.hook ?? '')
+  }, [firstCaptionPosting?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!user) return
@@ -397,6 +415,7 @@ export default function CollagePage() {
     if (!fonts) return
     fonts
       .load(`${TEXT_WEIGHT} 32px ${TEXT_FONT}`)
+      .then(() => fonts.load(`${SERIF_WEIGHT} 32px ${SERIF_FONT}`))
       .then(() => setFontReady(true))
       .catch(() => setFontReady(true))
   }, [])
@@ -592,6 +611,90 @@ export default function CollagePage() {
     setTimeout(() => canvasRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0)
     toast(`${newLabels.length} teks ditambahkan — tinggal geser posisinya`)
   }
+  function loadImage(src: string): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+      const img = new Image()
+      img.crossOrigin = 'anonymous' // supaya canvas tetap bisa diunduh (tidak "tainted")
+      img.onload = () => resolve(img)
+      img.onerror = () => reject(new Error('Gagal memuat gambar'))
+      img.src = src
+    })
+  }
+  // Satu klik: buat slide sampul (hook) + slide nomor katalog, rasio 3:4, dari gambar try-on postingan.
+  async function autoCarousel() {
+    const posting = firstCaptionPosting
+    if (!posting) {
+      toast('Pilih postingan caption dulu', 'err')
+      return
+    }
+    const items = (itemsByPosting[posting.id] ?? []).slice().sort((a, b) => a.urutan - b.urutan)
+    if (items.length === 0) {
+      toast('Postingan ini belum punya item', 'err')
+      return
+    }
+    setAutoBusy(true)
+    try {
+      // Gambar: yang sudah ada di slide aktif / pool, kalau tidak ada ambil gambar terakhir postingan.
+      let img: HTMLImageElement | null = slide.slots.find((sl) => sl.img)?.img ?? pool[pool.length - 1]?.img ?? null
+      if (!img) {
+        const imgs = await listImages(posting.id)
+        const last = imgs[imgs.length - 1]
+        if (!last) {
+          toast('Upload gambar try-on ke postingan ini dulu (atau pilih gambar di slide)', 'err')
+          return
+        }
+        img = await loadImage(imagePublicUrl(last.path))
+        const src = img.src
+        const loaded = img
+        setPool((prev) => [...prev, { id: nid(), img: loaded, src }])
+      }
+      const hook = hookText.trim()
+      if (hook !== (posting.hook ?? '')) {
+        await updatePosting(posting.id, { hook })
+        setPostings((prev) => prev.map((p) => (p.id === posting.id ? { ...p, hook } : p)))
+      }
+      const watermark: Label = { id: nid(), text: WATERMARK, x: 0.5, y: 0.955, size: 22, color: 'white', align: 'center', font: 'serif' }
+      const cover: Slide = {
+        ...makeSlide(nid(), 'full', '3:4'),
+        slots: [{ img, scale: 1, offsetX: 0, offsetY: 0 }],
+        labels: [
+          ...(hook
+            ? [{ id: nid(), text: hook.replace(/\s*\|\s*/g, '\n'), x: 0.5, y: 0.56, size: 64, color: 'white' as const, align: 'center' as const, font: 'serif' as const }]
+            : []),
+          watermark,
+        ],
+      }
+      const catalog: Slide = {
+        ...makeSlide(nid(), 'full', '3:4'),
+        slots: [{ img, scale: 1, offsetX: 0, offsetY: 0 }],
+        labels: [
+          ...items.map((it, i) => {
+            const kat = (it.kategori ?? 'item').trim() || 'item'
+            return {
+              id: nid(),
+              text: `${kat.charAt(0).toUpperCase() + kat.slice(1)} __ ${itemCode(it).toUpperCase()}`,
+              x: 0.08,
+              y: 0.16 + i * 0.09,
+              size: 34,
+              color: 'white' as const,
+            }
+          }),
+          { ...watermark, id: nid() },
+        ],
+      }
+      setSlides([cover, catalog])
+      setCurrent(0)
+      setSelected(0)
+      setActiveLabel(null)
+      setEditing(false)
+      setTimeout(() => canvasRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0)
+      toast('Carousel otomatis dibuat: sampul + nomor katalog')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal membuat carousel', 'err')
+    } finally {
+      setAutoBusy(false)
+    }
+  }
   function updateLabel(patch: Partial<Label>) {
     if (!activeLabel) return
     patchSlide((s) => ({ ...s, labels: s.labels.map((l) => (l.id === activeLabel ? { ...l, ...patch } : l)) }))
@@ -637,7 +740,7 @@ export default function CollagePage() {
   function measureLabelRect(l: Label) {
     if (!measureCtx.current) measureCtx.current = document.createElement('canvas').getContext('2d')
     const ctx = measureCtx.current!
-    ctx.font = `${TEXT_WEIGHT} ${l.size}px ${TEXT_FONT}`
+    ctx.font = labelFont(l)
     const lines = l.text.split('\n')
     const lineH = l.size * 1.2
     let maxW = 0
@@ -926,7 +1029,7 @@ export default function CollagePage() {
                     top: topPx,
                     width: Math.max(40, dispW - leftPx),
                     height: lines * fontPx * 1.2 + 6,
-                    font: `${TEXT_WEIGHT} ${fontPx}px ${TEXT_FONT}`,
+                    font: labelFont(activeLabelObj, fontPx),
                     lineHeight: 1.2,
                     color: activeLabelObj.color === 'white' ? '#ffffff' : '#111111',
                     background: 'transparent',
@@ -1201,6 +1304,24 @@ export default function CollagePage() {
               )
             })}
           </ul>
+        )}
+
+        {captionPostingIds.length > 0 && (
+          <div className="mt-2 space-y-2 rounded-lg border border-gray-200 p-2">
+            <label className="label" htmlFor="hook-sampul">
+              Hook sampul (pakai | untuk ganti baris)
+            </label>
+            <input
+              id="hook-sampul"
+              className="input"
+              value={hookText}
+              onChange={(e) => setHookText(e.target.value)}
+              placeholder="Look mahal, | cuma 460rb-an?"
+            />
+            <button onClick={autoCarousel} disabled={autoBusy} className="btn-primary w-full">
+              {autoBusy ? 'Membuat…' : '✨ Carousel otomatis (sampul + nomor katalog)'}
+            </button>
+          </div>
         )}
 
         {captionPostingIds.length > 0 && (
