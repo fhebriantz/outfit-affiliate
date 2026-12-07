@@ -16,8 +16,11 @@ function ensureFonts() {
   fontsReady = true
 }
 
-export const W = 900
-export const H = 1200
+// Ukuran asli foto TikTok 3:4. Tata letak relatif sama dengan app (900x1200),
+// ukuran teks diskalakan dengan S supaya proporsinya identik.
+export const W = 1080
+export const H = 1440
+const S = W / 900
 const TEXT_FONT = '"Outfit", sans-serif'
 const TEXT_WEIGHT = 300
 const SERIF_FONT = '"Cinzel", serif'
@@ -25,7 +28,8 @@ const SERIF_WEIGHT = 400
 export const WATERMARK = '-ziyafits-'
 
 function labelFont(l) {
-  return l.font === 'serif' ? `${SERIF_WEIGHT} ${l.size}px ${SERIF_FONT}` : `${TEXT_WEIGHT} ${l.size}px ${TEXT_FONT}`
+  const size = l.size * S
+  return l.font === 'serif' ? `${SERIF_WEIGHT} ${size}px ${SERIF_FONT}` : `${TEXT_WEIGHT} ${size}px ${TEXT_FONT}`
 }
 
 /** Label sama seperti autoCarousel() di app. */
@@ -63,20 +67,21 @@ function drawLabel(ctx, l) {
   ctx.textAlign = l.align === 'center' ? 'center' : 'left'
   ctx.textBaseline = 'middle'
   const lines = l.text.split('\n')
-  const lineH = l.size * 1.2
+  const size = l.size * S
+  const lineH = size * 1.2
   const fill = l.color === 'white' ? '#ffffff' : '#111111'
   ctx.save()
   ctx.shadowColor = l.color === 'white' ? 'rgba(0,0,0,0.7)' : 'rgba(255,255,255,0.85)'
-  ctx.shadowBlur = Math.max(2, l.size * 0.12)
+  ctx.shadowBlur = Math.max(2, size * 0.12)
   ctx.fillStyle = fill
   lines.forEach((ln, i) => ctx.fillText(ln, px, py + i * lineH))
   lines.forEach((ln, i) => ctx.fillText(ln, px, py + i * lineH))
   ctx.restore()
   ctx.save()
   ctx.shadowColor = 'rgba(0,0,0,0.5)'
-  ctx.shadowBlur = Math.max(2, l.size * 0.06)
-  ctx.shadowOffsetX = Math.max(1.5, l.size * 0.08)
-  ctx.shadowOffsetY = Math.max(1.5, l.size * 0.08)
+  ctx.shadowBlur = Math.max(2, size * 0.06)
+  ctx.shadowOffsetX = Math.max(1.5, size * 0.08)
+  ctx.shadowOffsetY = Math.max(1.5, size * 0.08)
   ctx.fillStyle = fill
   lines.forEach((ln, i) => ctx.fillText(ln, px, py + i * lineH))
   ctx.restore()
@@ -84,7 +89,7 @@ function drawLabel(ctx, l) {
   lines.forEach((ln, i) => ctx.fillText(ln, px, py + i * lineH))
 }
 
-/** Render 2 slide (sampul + katalog) -> array Buffer JPEG. */
+/** Render 2 slide (sampul + katalog) 1080x1440 -> array Buffer JPEG kualitas tinggi. */
 export async function renderCarousel({ image, hook, lines }) {
   ensureFonts()
   const img = await loadImage(image)
@@ -92,11 +97,13 @@ export async function renderCarousel({ image, hook, lines }) {
   for (const labels of carouselLabels({ hook, lines })) {
     const canvas = createCanvas(W, H)
     const ctx = canvas.getContext('2d')
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, W, H)
     drawImageCoverBlur(ctx, img)
     for (const l of labels) drawLabel(ctx, l)
-    out.push(await canvas.encode('jpeg', 92))
+    out.push(await canvas.encode('jpeg', 97))
   }
   return out
 }
