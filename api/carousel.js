@@ -7,7 +7,7 @@
 // - otomasi: body { import_token, posting_id, ... } -> token dicek oleh Edge
 //   Function Supabase "import-image", lalu slide langsung disimpan ke postingan.
 //   Tidak ada rahasia yang disimpan di Vercel.
-import { renderCarousel } from './_carousel-core.js'
+import { renderCarousel, selfTest } from './_carousel-core.js'
 
 export const config = { maxDuration: 60 }
 
@@ -33,6 +33,13 @@ async function userAuthorized(req) {
 }
 
 export default async function handler(req, res) {
+  if (req.method === 'GET' && req.query?.selftest) {
+    try {
+      return res.status(200).json(await selfTest())
+    } catch (e) {
+      return res.status(500).json({ error: e?.message || String(e) })
+    }
+  }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Pakai POST' })
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {}
   const { image_url, hook, lines, import_token, posting_id } = body

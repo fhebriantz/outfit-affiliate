@@ -100,3 +100,15 @@ export async function renderCarousel({ image, hook, lines }) {
   }
   return out
 }
+
+/** Cek cepat: font terdaftar & render berhasil (untuk GET /api/carousel?selftest=1). */
+export async function selfTest() {
+  ensureFonts()
+  const c = createCanvas(W, H)
+  const ctx = c.getContext('2d')
+  ctx.fillStyle = '#888'
+  ctx.fillRect(0, 0, W, H)
+  for (const l of carouselLabels({ hook: 'Test | hook', lines: ['Atasan __ B 101'] })[0]) drawLabel(ctx, l)
+  const buf = await c.encode('jpeg', 80)
+  return { outfit: GlobalFonts.has('Outfit'), cinzel: GlobalFonts.has('Cinzel'), bytes: buf.length }
+}
