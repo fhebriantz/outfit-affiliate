@@ -9,10 +9,10 @@ const JPEG_QUALITY = 0.82
  * Kompres & perkecil gambar di sisi browser sebelum upload, supaya hemat
  * storage dan cepat saat dari HP. Kalau gagal, pakai file asli.
  */
-async function compressImage(file: File): Promise<Blob> {
+export async function compressImage(file: Blob, maxDim = MAX_DIM): Promise<Blob> {
   try {
     const bitmap = await createImageBitmap(file)
-    const scale = Math.min(1, MAX_DIM / Math.max(bitmap.width, bitmap.height))
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height))
     const w = Math.round(bitmap.width * scale)
     const h = Math.round(bitmap.height * scale)
     const canvas = document.createElement('canvas')
@@ -75,13 +75,15 @@ export async function listAllImageCounts(): Promise<Record<string, number>> {
 export async function uploadScreenshot(
   userId: string,
   postingId: string,
-  file: File,
+  file: Blob,
+  opts: { compress?: boolean } = {},
 ): Promise<PostingImage> {
-  const blob = await compressImage(file)
-  const path = `${userId}/${postingId}/${uuid()}.jpg`
+  const blob = opts.compress === false ? file : await compressImage(file)
+  const type = blob.type === 'image/png' ? 'image/png' : 'image/jpeg'
+  const path = `${userId}/${postingId}/${uuid()}.${type === 'image/png' ? 'png' : 'jpg'}`
   const { error: upErr } = await supabase.storage
     .from(BUCKET)
-    .upload(path, blob, { contentType: 'image/jpeg', upsert: false })
+    .upload(path, blob, { contentType: type, upsert: false })
   if (upErr) throw upErr
 
   const { data, error } = await supabase
