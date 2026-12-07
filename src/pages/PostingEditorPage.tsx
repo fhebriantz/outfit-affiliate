@@ -43,6 +43,7 @@ import SyncBadge from '../components/SyncBadge'
 import ItemRow from '../components/ItemRow'
 import ImageGallery from '../components/ImageGallery'
 import BaseImagesPanel from '../components/BaseImagesPanel'
+import TryOnPanel from '../components/TryOnPanel'
 import StageBadges from '../components/StageBadges'
 
 export default function PostingEditorPage() {
@@ -60,6 +61,7 @@ export default function PostingEditorPage() {
   const [applyingAff, setApplyingAff] = useState(false)
   const [addingItem, setAddingItem] = useState(false)
   const [imageCount, setImageCount] = useState(0)
+  const [galleryKey, setGalleryKey] = useState(0)
   const [sourcePaste, setSourcePaste] = useState('')
   const [addingBulk, setAddingBulk] = useState(false)
   const [affiliateMode, setAffiliateMode] = useState(false)
@@ -652,10 +654,19 @@ export default function PostingEditorPage() {
       {/* Gambar dasar untuk ganti outfit (RunningHub) */}
       <BaseImagesPanel />
 
+      {/* Try-on AI otomatis (Gemini) -> hasil langsung masuk ke gambar postingan */}
+      <TryOnPanel
+        postingId={posting.id}
+        userId={posting.user_id}
+        categories={sortedItems.map((it) => it.kategori ?? '').filter(Boolean)}
+        reloadKey={galleryKey + imageCount}
+        onSaved={() => setGalleryKey((k) => k + 1)}
+      />
+
       {/* Gambar screenshot referensi */}
       <section className="card space-y-3">
         <h2 className="text-lg font-bold text-gray-900">Gambar screenshot</h2>
-        <ImageGallery postingId={posting.id} userId={posting.user_id} onCountChange={setImageCount} />
+        <ImageGallery key={galleryKey} postingId={posting.id} userId={posting.user_id} onCountChange={setImageCount} />
       </section>
 
       {/* Status hasil generate (Google Drive) */}
