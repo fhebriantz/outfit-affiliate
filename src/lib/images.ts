@@ -76,11 +76,11 @@ export async function uploadScreenshot(
   userId: string,
   postingId: string,
   file: Blob,
-  opts: { compress?: boolean } = {},
+  opts: { compress?: boolean; prefix?: string } = {},
 ): Promise<PostingImage> {
   const blob = opts.compress === false ? file : await compressImage(file)
   const type = blob.type === 'image/png' ? 'image/png' : 'image/jpeg'
-  const path = `${userId}/${postingId}/${uuid()}.${type === 'image/png' ? 'png' : 'jpg'}`
+  const path = `${userId}/${postingId}/${opts.prefix ?? ''}${uuid()}.${type === 'image/png' ? 'png' : 'jpg'}`
   const { error: upErr } = await supabase.storage
     .from(BUCKET)
     .upload(path, blob, { contentType: type, upsert: false })

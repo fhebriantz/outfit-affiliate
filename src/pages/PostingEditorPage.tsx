@@ -658,6 +658,8 @@ export default function PostingEditorPage() {
       <TryOnPanel
         postingId={posting.id}
         userId={posting.user_id}
+        categories={sortedItems.map((it) => it.kategori ?? '').filter(Boolean)}
+        reloadKey={galleryKey + imageCount}
         onSaved={() => setGalleryKey((k) => k + 1)}
       />
 

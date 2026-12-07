@@ -10,15 +10,52 @@
 export const config = { maxDuration: 120 }
 
 const DEFAULT_MODEL = 'gemini-3.1-flash-image'
+const DEFAULT_TEXT_MODEL = 'gemini-2.5-flash'
 const MAX_PRODUCTS = 6
 
-const BASE_PROMPT = `Virtual try-on for a fashion affiliate post.
-Image 1 is the model "Ziya". The other images are product photos from an online shop.
-Edit image 1 so Ziya wears the products shown in the product photos.
-Keep EXACTLY the same person, face, skin tone, body shape, hijab style (unless a hijab product is given), sunglasses, pose, hand holding the phone, mirror selfie framing, room, background, lighting and camera angle as image 1.
-Reproduce each product faithfully: same color, pattern, fabric texture, cut, length, buttons, details and logos. Do not invent extra garments.
-Only replace the clothing items that appear in the product photos; keep every other item from image 1.
-Photorealistic smartphone photo, natural lighting, sharp details, no text, no watermark.`
+// Langkah 1: model teks melihat foto produk & menulis deskripsi detail tiap produk
+// (warna, bahan, potongan, detail). Langkah 2: deskripsi itu dipakai di prompt try-on,
+// sama seperti cara prompt Canva dibuat (produk dideskripsikan satu per satu).
+const DESCRIBE_PROMPT = (cats) => `You are a fashion product cataloguer.
+Each image after this text is a product photo/screenshot from an online shop (image 1 = first product photo, etc.).
+${cats.length ? `The outfit categories are: ${cats.join(', ')}.` : ''}
+For EACH image write one line: "Product N: <category in English> - <very specific visual description>".
+Describe exact color names/shades, fabric & texture, cut/fit, length, neckline, sleeves, closures, pattern, hardware, and any visible details.
+Ignore prices, text overlays, models' faces, backgrounds and UI elements. If one image shows several products, describe only the main one.
+Output only the lines.`
+
+function tryonPrompt(descriptions, note) {
+  return `Photorealistic virtual try-on edit for a fashion affiliate post.
+
+Image 1 is the reference photo of the model "Ziya": a young Indonesian woman in hijab and black sunglasses taking a mirror selfie with her phone.
+The following images are the products she must wear:
+${descriptions}
+
+Instructions:
+- Edit image 1 so Ziya wears exactly these products. Each product must match its photo faithfully: same color, shade, pattern, fabric texture, cut, length and details. Do not redesign or simplify them.
+- Replace only the matching items (a top replaces her top, pants/skirt replace her bottom, a hijab replaces her hijab, a bag is held or carried naturally, shoes replace her shoes). Keep every other item from image 1.
+- Keep EXACTLY the same person, face, skin tone, body proportions (160 cm, 55 kg), sunglasses, pose, hand holding the phone, mirror selfie framing, room, background, lighting and camera angle as image 1.
+- Natural fabric drape and realistic fit for her body, realistic shadows and wrinkles.
+- Vertical 3:4 smartphone photo, sharp, no text, no watermark, no extra people.${note ? `\n- Extra: ${note}` : ''}`
+}
+
+async function gemini(key, model, body) {
+  const r = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(body),
+    },
+  )
+  const json = await r.json().catch(() => ({}))
+  if (!r.ok) {
+    const err = new Error(`Gemini (${model}): ${json?.error?.message || `HTTP ${r.status}`}`)
+    err.status = r.status === 429 ? 429 : 502
+    throw err
+  }
+  return json
+}
 
 async function verifyUser(req) {
   const url = process.env.VITE_SUPABASE_URL
@@ -60,38 +97,45 @@ export default async function handler(req, res) {
   if (products.length > MAX_PRODUCTS)
     return res.status(400).json({ error: `Maksimal ${MAX_PRODUCTS} foto produk` })
 
-  const extra = typeof note === 'string' && note.trim() ? `\nExtra instruction: ${note.trim().slice(0, 500)}` : ''
-  const parts = [
-    { text: BASE_PROMPT + extra },
-    { inline_data: { mime_type: base.mime, data: base.data } },
-    ...products.map((p) => ({ inline_data: { mime_type: p.mime, data: p.data } })),
-  ]
-
+  const cats = Array.isArray(body.categories)
+    ? body.categories.filter((c) => typeof c === 'string' && c.trim()).map((c) => c.trim().slice(0, 40)).slice(0, 10)
+    : []
+  const cleanNote = typeof note === 'string' ? note.trim().slice(0, 500) : ''
+  const productParts = products.map((p) => ({ inline_data: { mime_type: p.mime, data: p.data } }))
   const model = process.env.GEMINI_IMAGE_MODEL || DEFAULT_MODEL
-  let r
-  try {
-    r = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: {
-            responseModalities: ['TEXT', 'IMAGE'],
-            imageConfig: { aspectRatio: '3:4' },
-          },
-        }),
-      },
-    )
-  } catch (e) {
-    return res.status(502).json({ error: `Gagal menghubungi Gemini: ${e?.message || e}` })
-  }
+  const textModel = process.env.GEMINI_TEXT_MODEL || DEFAULT_TEXT_MODEL
 
-  const json = await r.json().catch(() => ({}))
-  if (!r.ok) {
-    const msg = json?.error?.message || `HTTP ${r.status}`
-    return res.status(r.status === 429 ? 429 : 502).json({ error: `Gemini: ${msg}` })
+  let json, prompt
+  try {
+    // Langkah 1: deskripsi produk otomatis.
+    let descriptions = ''
+    try {
+      const d = await gemini(key, textModel, {
+        contents: [{ parts: [{ text: DESCRIBE_PROMPT(cats) }, ...productParts] }],
+      })
+      descriptions = (d?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim()
+    } catch {
+      descriptions = ''
+    }
+    if (!descriptions) {
+      descriptions = products
+        .map((_, i) => `Product ${i + 1}: ${cats[i] || 'clothing item'} - exactly as shown in image ${i + 2}`)
+        .join('\n')
+    }
+    // Nomor gambar: image 1 = Ziya, produk N = image N+1.
+    descriptions = descriptions.replace(/Product (\d+):/g, (_, n) => `Image ${Number(n) + 1} (product ${n}):`)
+    prompt = tryonPrompt(descriptions, cleanNote)
+
+    // Langkah 2: try-on.
+    json = await gemini(key, model, {
+      contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: base.mime, data: base.data } }, ...productParts] }],
+      generationConfig: {
+        responseModalities: ['TEXT', 'IMAGE'],
+        imageConfig: { aspectRatio: '3:4' },
+      },
+    })
+  } catch (e) {
+    return res.status(e?.status || 502).json({ error: e?.message || String(e) })
   }
 
   const outParts = json?.candidates?.[0]?.content?.parts || []
@@ -103,5 +147,5 @@ export default async function handler(req, res) {
     return res.status(422).json({ error: `Gemini tidak mengembalikan gambar ${reason} ${text}`.trim() })
   }
 
-  return res.status(200).json({ image: data.data, mime: data.mimeType || data.mime_type || 'image/png', model })
+  return res.status(200).json({ image: data.data, mime: data.mimeType || data.mime_type || 'image/png', model, prompt })
 }
