@@ -505,6 +505,9 @@ export default function PostingEditorPage() {
           >
             Next post →
           </button>
+          <button onClick={() => navigate(`/tambah/${posting.id}`)} className="btn-secondary">
+            Mode langkah
+          </button>
           <button onClick={createNewPosting} disabled={creatingPosting} className="btn-primary">
             {creatingPosting ? 'Membuat…' : '+ Postingan baru'}
           </button>

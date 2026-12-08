@@ -9,6 +9,7 @@ import ProductsPage from './pages/ProductsPage'
 import CollagePage from './pages/CollagePage'
 import CollectionPage from './pages/CollectionPage'
 import SettingsPage from './pages/SettingsPage'
+import WizardPage from './pages/WizardPage'
 import { isSupabaseConfigured } from './lib/supabase'
 
 function SetupNeeded() {
@@ -56,6 +57,19 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+        {['/tambah', '/tambah/:id'].map((path) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <ProtectedRoute>
+                <Layout>
+                  <WizardPage />
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+        ))}
         <Route
           path="/produk"
           element={

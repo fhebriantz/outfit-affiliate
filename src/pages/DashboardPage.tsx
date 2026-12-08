@@ -306,8 +306,11 @@ export default function DashboardPage() {
               Arsip ({archivedPostings.length})
             </button>
           )}
-          <button onClick={handleCreate} disabled={creating} className="btn-primary">
-            {creating ? 'Membuat…' : '+ Postingan baru'}
+          <button onClick={handleCreate} disabled={creating} className="btn-secondary">
+            {creating ? 'Membuat…' : '+ Kosong'}
+          </button>
+          <button onClick={() => navigate('/tambah')} className="btn-primary">
+            + Tambah postingan
           </button>
         </div>
       </div>
