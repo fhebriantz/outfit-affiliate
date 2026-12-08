@@ -102,3 +102,31 @@ export async function deleteImage(image: PostingImage): Promise<void> {
   if (error) throw error
   scheduleBackup()
 }
+
+/**
+ * Salin gambar dari postingan lain ke postingan ini (file di Storage diduplikat,
+ * jadi menghapus salah satunya tidak merusak yang lain).
+ */
+export async function copyImageToPosting(
+  userId: string,
+  postingId: string,
+  image: PostingImage,
+): Promise<PostingImage> {
+  // Unduh dari URL publik lalu upload ulang (cukup izin insert, tidak butuh izin baca Storage).
+  const r = await fetch(imagePublicUrl(image.path))
+  if (!r.ok) throw new Error(`Gagal mengambil foto (HTTP ${r.status})`)
+  const blob = await r.blob()
+  const path = `${userId}/${postingId}/${uuid()}.jpg`
+  const { error: upErr } = await supabase.storage
+    .from(BUCKET)
+    .upload(path, blob, { contentType: 'image/jpeg', upsert: false })
+  if (upErr) throw upErr
+  const { data, error } = await supabase
+    .from('images')
+    .insert({ posting_id: postingId, user_id: userId, path })
+    .select()
+    .single()
+  if (error) throw error
+  scheduleBackup()
+  return data as PostingImage
+}

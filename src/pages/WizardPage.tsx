@@ -15,7 +15,7 @@ import {
   updateItem,
   updatePosting,
 } from '../lib/db'
-import { imagePublicUrl, listImages } from '../lib/images'
+import { copyImageToPosting, imagePublicUrl, listImages } from '../lib/images'
 import type { Item, Posting, PostingImage } from '../lib/types'
 import { DEFAULT_HASHTAGS, DEFAULT_KATEGORI, DEFAULT_TITLE } from '../lib/types'
 import {
@@ -109,6 +109,10 @@ export default function WizardPage() {
   const [items, setItems] = useState<Item[]>([])
   const [allItems, setAllItems] = useState<Item[]>([])
   const [postingLabels, setPostingLabels] = useState<Record<string, string>>({})
+  const [batchPostings, setBatchPostings] = useState<Posting[]>([])
+  const [batchImages, setBatchImages] = useState<(PostingImage & { fromLabel: string })[]>([])
+  const [galleryKey, setGalleryKey] = useState(0)
+  const [copyingImg, setCopyingImg] = useState<string | null>(null)
   const [presets, setPresets] = useState<string[]>(DEFAULT_KATEGORI)
   const [defaultHashtags, setDefaultHashtags] = useState(DEFAULT_HASHTAGS)
   const [loading, setLoading] = useState(Boolean(id))
@@ -167,6 +171,16 @@ export default function WizardPage() {
         const [p, its] = await Promise.all([getPosting(id), listItems(id)])
         setPosting(p)
         setItems(its)
+        setBatchPostings(
+          p.batch_id
+            ? posts
+                .filter((x) => x.batch_id === p.batch_id && !x.archived_at)
+                .sort((a, b) => (a.label ?? '').localeCompare(b.label ?? '', undefined, { numeric: true }))
+            : [],
+        )
+        // Buka langsung di langkah terakhir kalau URL tidak menyebut langkah.
+        if (!params.get('step') && p.wizard_step && p.wizard_step > 1)
+          setParams({ step: String(p.wizard_step) }, { replace: true })
       }
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Gagal memuat data', 'err')
@@ -191,6 +205,25 @@ export default function WizardPage() {
     if (step === 3 && posting) listImages(posting.id).then(setProductImages).catch(() => {})
   }, [step, posting])
 
+  // Langkah 2 (batch): foto produk yang sudah diupload di postingan lain dalam batch.
+  useEffect(() => {
+    if (step !== 2 || !posting) return
+    const others = batchPostings.filter((b) => b.id !== posting.id)
+    if (others.length === 0) return
+    Promise.all(others.map((b) => listImages(b.id).then((imgs) => imgs.map((im) => ({ ...im, fromLabel: b.label ?? '' })))))
+      .then((lists) => setBatchImages(lists.flat()))
+      .catch(() => {})
+  }, [step, posting, batchPostings])
+
+  // Simpan langkah terakhir supaya bisa dilanjutkan nanti (dari antrian batch / HP lain).
+  useEffect(() => {
+    if (!posting || !id) return
+    if (posting.wizard_step === step) return
+    setPosting((p) => (p ? { ...p, wizard_step: step } : p))
+    updatePosting(posting.id, { wizard_step: step }).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, posting?.id])
+
   useEffect(() => {
     if (!upscale) {
       setUpscaleUrl('')
@@ -210,17 +243,19 @@ export default function WizardPage() {
   const earlierUse = useMemo(() => {
     const map: Record<string, string> = {}
     if (!posting) return map
+    // Postingan satu batch dihitung bersama (collshp-nya di halaman antrian).
+    const same = new Set([posting.id, ...batchPostings.map((b) => b.id)])
     for (const it of items) {
       const key = parseShopeeKey(it.source_link)
       const other = allItems.find(
         (o) =>
-          o.posting_id !== posting.id &&
+          !same.has(o.posting_id) &&
           (o.my_number === it.my_number || (key !== null && parseShopeeKey(o.source_link) === key)),
       )
       if (other) map[it.id] = postingLabels[other.posting_id] ?? 'postingan lain'
     }
     return map
-  }, [items, allItems, posting, postingLabels])
+  }, [items, allItems, posting, postingLabels, batchPostings])
   const reusedItems = sortedItems.filter((it) => earlierUse[it.id])
   const pendingItems = sortedItems.filter(
     (it) => !(it.affiliate_link ?? '').trim() && !earlierUse[it.id],
@@ -229,6 +264,28 @@ export default function WizardPage() {
   const linksBulk = buildSourceBulk(pendingItems, { onlyPending: false })
   const hashtags = posting?.caption_hashtags ?? defaultHashtags
   const caption = buildCaption(items, hashtags, posting?.catatan ?? '')
+
+  const batchUrl = posting?.batch_id ? `/batch/${posting.batch_id}` : ''
+  const nextInBatch = useMemo(() => {
+    if (!posting) return null
+    const idx = batchPostings.findIndex((b) => b.id === posting.id)
+    const after = [...batchPostings.slice(idx + 1), ...batchPostings.slice(0, Math.max(idx, 0))]
+    return after.find((b) => b.id !== posting.id && b.status !== 'posted') ?? null
+  }, [batchPostings, posting])
+
+  async function pakaiFotoBatch(im: PostingImage) {
+    if (!posting) return
+    setCopyingImg(im.id)
+    try {
+      await copyImageToPosting(posting.user_id, posting.id, im)
+      setGalleryKey((k) => k + 1)
+      toast('Foto ditambahkan')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal menyalin foto', 'err')
+    } finally {
+      setCopyingImg(null)
+    }
+  }
 
   function goStep(n: number) {
     if (!posting) return
@@ -424,8 +481,8 @@ export default function WizardPage() {
     <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button onClick={() => navigate('/')} className="btn-ghost">
-          ← Kembali
+        <button onClick={() => navigate(batchUrl || '/')} className="btn-ghost">
+          ← {batchUrl ? 'Antrian batch' : 'Kembali'}
         </button>
         <div className="text-right">
           <h1 className="text-lg font-bold text-gray-900">
@@ -548,7 +605,34 @@ export default function WizardPage() {
             </li>
             <li>Upload di bawah (bisa juga Ctrl+V). Foto ini nanti dipakai sebagai referensi try-on.</li>
           </Steps>
-          <ImageGallery postingId={posting.id} userId={posting.user_id} />
+          <ImageGallery key={galleryKey} postingId={posting.id} userId={posting.user_id} />
+          {batchImages.length > 0 && (
+            <div className="space-y-2 border-t border-gray-100 pt-3">
+              <p className="label mb-0">Foto dari postingan lain di batch ini</p>
+              <p className="text-xs text-gray-500">
+                Produk yang sama sudah difoto? Ketuk “Pakai” supaya tidak perlu upload ulang.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {batchImages.map((im) => (
+                  <div key={im.id} className="w-20 space-y-1">
+                    <img
+                      src={imagePublicUrl(im.path)}
+                      alt=""
+                      className="h-20 w-20 rounded-lg object-cover ring-1 ring-gray-200"
+                    />
+                    <button
+                      onClick={() => pakaiFotoBatch(im)}
+                      disabled={copyingImg === im.id}
+                      className="btn-secondary w-full px-1 py-1 text-[11px]"
+                      title={`Dari postingan ${im.fromLabel}`}
+                    >
+                      {copyingImg === im.id ? '…' : `Pakai (${im.fromLabel})`}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -781,7 +865,16 @@ export default function WizardPage() {
               </ul>
             </div>
           )}
-          {pendingItems.length > 0 ? (
+          {batchUrl ? (
+            <p className="rounded-lg bg-sec-50 p-3 text-sm text-gray-700">
+              Postingan ini bagian dari batch: produk baru diinput ke collshp <strong>sekali untuk semua</strong>{' '}
+              di{' '}
+              <Link to={batchUrl} className="font-semibold underline">
+                halaman antrian batch
+              </Link>
+              .
+            </p>
+          ) : pendingItems.length > 0 ? (
             <>
               <Steps>
                 <li>Masukkan produk baru ke collshp: nama persis seperti di bawah, link sesuai urutan.</li>
@@ -900,12 +993,17 @@ export default function WizardPage() {
               onClick={async () => {
                 await savePosting({ status: 'posted' })
                 toast('Ditandai sudah posting')
-                navigate('/')
+                navigate(batchUrl || '/')
               }}
               className="btn-primary"
             >
               Tandai sudah posting
             </button>
+            {nextInBatch && (
+              <Link to={`/tambah/${nextInBatch.id}`} className="btn-secondary">
+                Postingan berikutnya di batch ({nextInBatch.label}) →
+              </Link>
+            )}
             <Link to={`/posting/${posting.id}`} className="btn-secondary">
               Buka halaman edit
             </Link>
