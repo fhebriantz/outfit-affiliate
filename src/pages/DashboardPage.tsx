@@ -191,6 +191,23 @@ export default function DashboardPage() {
   }
 
   const activePostings = useMemo(() => postings.filter((p) => !p.archived_at), [postings])
+
+  const runningBatches = useMemo(() => {
+    const groups: Record<string, Posting[]> = {}
+    for (const p of postings) if (p.batch_id && !p.archived_at) (groups[p.batch_id] ??= []).push(p)
+    return Object.entries(groups)
+      .map(([id, ps]) => {
+        const labels = ps.map((p) => p.label ?? '').sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+        return {
+          id,
+          first: labels[0],
+          last: labels[labels.length - 1],
+          total: ps.length,
+          done: ps.filter((p) => p.status === 'posted').length,
+        }
+      })
+      .filter((b) => b.done < b.total)
+  }, [postings])
   const archivedPostings = useMemo(() => postings.filter((p) => !!p.archived_at), [postings])
 
   const cards = useMemo(
@@ -309,11 +326,36 @@ export default function DashboardPage() {
           <button onClick={handleCreate} disabled={creating} className="btn-secondary">
             {creating ? 'Membuat…' : '+ Kosong'}
           </button>
+          <button onClick={() => navigate('/batch')} className="btn-secondary">
+            + Batch
+          </button>
           <button onClick={() => navigate('/tambah')} className="btn-primary">
             + Tambah postingan
           </button>
         </div>
       </div>
+
+      {/* Batch yang masih berjalan */}
+      {runningBatches.length > 0 && (
+        <div className="card mb-3 space-y-1.5 p-3">
+          <p className="text-sm font-bold text-gray-900">Batch berjalan</p>
+          {runningBatches.map((b) => (
+            <button
+              key={b.id}
+              onClick={() => navigate(`/batch/${b.id}`)}
+              className="flex w-full items-center justify-between rounded-lg bg-brand-50 px-3 py-2 text-left text-sm hover:bg-brand-100"
+            >
+              <span className="font-semibold text-gray-900">
+                Batch {b.first}
+                {b.last !== b.first ? `–${b.last}` : ''}
+              </span>
+              <span className="text-xs text-gray-600">
+                {b.done}/{b.total} selesai · Lanjut →
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Pencarian */}
       <div className="mb-3">

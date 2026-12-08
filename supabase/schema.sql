@@ -68,6 +68,9 @@ alter table public.settings add column if not exists last_number int not null de
 alter table public.settings add column if not exists last_folder int not null default 0;
 alter table public.settings add column if not exists drive_bridge_url text;   -- URL Web App Apps Script (jembatan Drive)
 alter table public.settings add column if not exists drive_bridge_token text; -- token Code.gs
+alter table public.postings add column if not exists batch_id uuid;    -- postingan yang dibuat bersama (Tambah batch)
+alter table public.postings add column if not exists wizard_step int;  -- langkah terakhir Mode langkah
+create index if not exists postings_batch_id_idx on public.postings(batch_id);
 
 -- =============================================================
 -- Row Level Security (RLS): tiap user hanya bisa lihat datanya sendiri

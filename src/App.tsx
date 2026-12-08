@@ -10,6 +10,8 @@ import CollagePage from './pages/CollagePage'
 import CollectionPage from './pages/CollectionPage'
 import SettingsPage from './pages/SettingsPage'
 import WizardPage from './pages/WizardPage'
+import BatchPage from './pages/BatchPage'
+import BatchQueuePage from './pages/BatchQueuePage'
 import { isSupabaseConfigured } from './lib/supabase'
 
 function SetupNeeded() {
@@ -57,15 +59,20 @@ export default function App() {
             </ProtectedRoute>
           }
         />
-        {['/tambah', '/tambah/:id'].map((path) => (
+        {(
+          [
+            ['/tambah', <WizardPage />],
+            ['/tambah/:id', <WizardPage />],
+            ['/batch', <BatchPage />],
+            ['/batch/:batchId', <BatchQueuePage />],
+          ] as const
+        ).map(([path, page]) => (
           <Route
             key={path}
             path={path}
             element={
               <ProtectedRoute>
-                <Layout>
-                  <WizardPage />
-                </Layout>
+                <Layout>{page}</Layout>
               </ProtectedRoute>
             }
           />

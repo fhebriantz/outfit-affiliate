@@ -13,6 +13,10 @@ export interface Posting {
   drive_url: string | null
   /** Judul sampul carousel; '|' = ganti baris. */
   hook?: string | null
+  /** Postingan yang dibuat bersama lewat halaman Tambah batch. */
+  batch_id?: string | null
+  /** Langkah terakhir yang dibuka di Mode langkah (1-8). */
+  wizard_step?: number | null
   status: PostingStatus
   archived_at: string | null
   created_at: string
