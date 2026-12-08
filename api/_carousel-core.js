@@ -40,8 +40,8 @@ export function carouselLabels({ hook, lines }) {
   const watermark = { text: WATERMARK, x: 0.5, y: 0.955, size: 22, color: 'white', align: 'center', font: 'serif' }
   const h = (hook ?? '').trim()
   const cover = [
+    // Tanpa watermark: user menambahkan -ziyafits- sendiri di TikTok (khusus sampul).
     ...(h ? [{ text: h.replace(/\s*\|\s*/g, '\n'), x: 0.5, y: 0.56, size: 64, color: 'white', align: 'center', font: 'serif', weight: HOOK_WEIGHT, plain: true }] : []),
-    watermark,
   ]
   const catalog = [
     ...lines.map((text, i) => ({ text, x: 0.08, y: 0.16 + i * 0.09, size: 34, color: 'white' })),
