@@ -4,12 +4,13 @@ Web app untuk mengelola pekerjaan **AI influencer affiliate outfit** end-to-end:
 
 Dibuat dengan **React + Vite + TypeScript + Tailwind**, data di **Supabase** (gratis) → bisa diakses dari **HP & PC dengan data sama**. Hosting **gratis** (Vercel). Bisa di-**install ke HP** (PWA).
 
-> Generate gambar AI tetap di RunningHub (di luar app). App ini mengurus link, nomor/kode, caption, screenshot, arsip, dan pembuatan gambar carousel.
+> Try-on AI (karakter Ziya memakai outfit) dibuat di **Canva AI**, lalu di-upscale di ChatGPT dan dijadikan video di Gemini (di luar app). App ini mengurus link, nomor/kode, foto produk, caption, **sampul & slide katalog otomatis**, simpan hasil ke **Google Drive**, dan **backup database ke Drive**.
 
 ---
 
 ## Daftar Isi
 - [Fitur](#fitur)
+- [Alur kerja: Tambah postingan & Batch](#alur-kerja-tambah-postingan--batch)
 - [Teknologi](#teknologi)
 - [Setup (langkah demi langkah)](#setup-langkah-demi-langkah)
 - [Variabel environment](#variabel-environment)
@@ -19,12 +20,17 @@ Dibuat dengan **React + Vite + TypeScript + Tailwind**, data di **Supabase** (gr
 - [Konsep penting](#konsep-penting)
 - [Backup & keamanan](#backup--keamanan)
 - [Keep-alive Supabase](#keep-alive-supabase)
+- [Pindah ke proyek Supabase baru](#pindah-ke-proyek-supabase-baru)
 - [Troubleshooting](#troubleshooting)
 - [Struktur kode](#struktur-kode)
 
 ---
 
 ## Fitur
+
+**Alur kerja terpandu** (lihat [bagian khusus](#alur-kerja-tambah-postingan--batch))
+- **+ Tambah postingan** (`/tambah`): wizard 8 langkah, dari link produk sampai sampul, katalog, caption, dan prompt video. Bisa dilanjutkan kapan saja (langkah terakhir tersimpan).
+- **+ Batch** (`/batch`): tempel banyak link sekaligus → padu padan jadi beberapa postingan → antrian kerja (`/batch/:id`) + daftar collshp gabungan.
 
 **Postingan & item**
 - Daftar postingan, **label folder auto-increment 3 digit** (`001`, `002`, …) — editable, pakai counter sendiri (`settings.last_folder`).
@@ -65,6 +71,18 @@ Dibuat dengan **React + Vite + TypeScript + Tailwind**, data di **Supabase** (gr
 **Collage / Slide** (lihat bagian khusus di bawah)
 - Bikin carousel multi-slide, layer teks editable, pinch zoom, rasio per-slide, **humanizer**, **bagikan**.
 
+**Sampul & katalog otomatis**
+- Sampul (judul hook, font Cinzel tebal, putih polos, tanpa watermark) + slide katalog (nama produk persis seperti di collshp, mis. `B 105 ATASAN`, ber-watermark), rasio 3:4 1080×1440.
+- Dirender di browser (wizard) atau di server lewat `/api/carousel` (dipakai otomasi), dengan tata letak yang sama (`api/_carousel-layout.js`).
+
+**Google Drive**
+- Hasil try-on + sampul + katalog disimpan otomatis ke `Generate/<nomor postingan>/` lewat jembatan Apps Script ([`drive-bridge/Code.gs`](drive-bridge/Code.gs)). Hasil try-on mentah juga ke folder bersama Generates (`<nomor>.jpg`).
+- **Backup database ke Drive**: tiap ada perubahan data, app menimpa 1 file `ziyafits-db.json` (riwayat versi disimpan Drive). **Restore** mengganti semua data dalam 1 transaksi (gagal = tidak ada yang berubah); data sebelum restore disimpan dulu ke `ziyafits-db-sebelum-restore.json`.
+
+**Gambar dasar & koleksi**
+- Panel **Gambar dasar** (Base 1, 2, …) dari `public/base`: lihat, unduh kualitas asli, untuk referensi try-on.
+- Halaman **Koleksi**: halaman collshp di dalam app + **Import Affiliate Master** (paste link dari koleksi → dicocokkan otomatis ke katalog).
+
 **Gambar & arsip**
 - **Upload screenshot** (banyak sekaligus) + **paste langsung (Ctrl+V)**, otomatis dikompres. Thumbnail tampil di dashboard (bertumpuk di HP).
 - **Link Google Drive** (hasil generate) + tombol "Buka Drive" (salin nama folder ke clipboard). **Link video TikTok referensi** sekali klik kebuka.
@@ -86,9 +104,11 @@ Dibuat dengan **React + Vite + TypeScript + Tailwind**, data di **Supabase** (gr
 | Bagian | Teknologi |
 |---|---|
 | Frontend | React 18, Vite 5, TypeScript, Tailwind CSS, React Router |
-| Backend/DB | Supabase (Postgres + Auth + Storage + RPC) |
+| Backend/DB | Supabase (Postgres + Auth + Storage + RPC + Edge Function `import-image`) |
+| Server render | `@napi-rs/canvas` di Vercel (`/api/carousel`) |
+| Drive | Google Apps Script web app (`drive-bridge/Code.gs`) |
 | Lain | piexifjs (EXIF), Web Share API, Canvas API |
-| Hosting | Vercel (serverless `/api/resolve`) / Netlify / Cloudflare Pages |
+| Hosting | Vercel (serverless `/api/resolve`, `/api/carousel`, `/api/keepalive`) |
 
 ---
 
@@ -98,7 +118,14 @@ Dibuat dengan **React + Vite + TypeScript + Tailwind**, data di **Supabase** (gr
 Daftar di [supabase.com](https://supabase.com) → **New project** (region terdekat, mis. Singapore).
 
 ### 2. Jalankan schema database
-**SQL Editor → New query** → paste seluruh [`supabase/schema.sql`](supabase/schema.sql) → **Run**. Membuat tabel `postings`, `items`, `images`, `settings`, semua RLS, bucket Storage `screenshots`, dan fungsi atomik `reserve_item_numbers`. Aman dijalankan ulang (idempotent) — jalankan ulang kapan pun schema berubah.
+**SQL Editor → New query** → paste seluruh [`supabase/schema.sql`](supabase/schema.sql) → **Run**. Membuat tabel `postings`, `items`, `images`, `settings`, semua RLS, bucket Storage `screenshots`, fungsi atomik `reserve_item_numbers`, serta `export_backup` / `restore_backup` (backup Drive). Aman dijalankan ulang (idempotent) — jalankan ulang kapan pun schema berubah.
+
+### 2b. Edge Function & extension (untuk otomasi)
+- Deploy [`supabase/functions/import-image`](supabase/functions/import-image/index.ts) dengan **Verify JWT mati**, lalu buat secret `IMPORT_TOKEN` (string acak). Dipakai `/api/carousel` dan otomasi Claude untuk memasukkan gambar ke postingan.
+- Aktifkan extension **`pg_net`** (Database → Extensions).
+
+### 2c. Jembatan Google Drive
+Buat proyek Apps Script, paste [`drive-bridge/Code.gs`](drive-bridge/Code.gs), isi `TOKEN` sendiri (jangan di-commit), **Deploy → Web app** (Execute as: Me, Access: Anyone). Isi URL + token di app → **Pengaturan → Simpan otomatis ke Google Drive**.
 
 ### 3. Konfigurasi Auth
 **Authentication → Sign In / Providers → Email**:
@@ -145,7 +172,7 @@ Daftar akun (sekali) → Masuk. Build produksi: `npm run build`.
 
 ## Cara penggunaan
 
-### Alur harian
+### Alur harian (manual, tanpa wizard)
 1. **+ Postingan baru** — label `001` otomatis. Isi nama + link referensi TikTok + link Drive.
 2. **Tambah item** — paling cepat: **tempel semua link sumber** → **Buat item** (kode lanjut, duplikat & kategori auto). Short link otomatis diperluas.
 3. **Upload screenshot** referensi (atau Ctrl+V).
@@ -161,7 +188,30 @@ Pencarian, filter tahap (dropdown di HP), thumbnail, badge sinkron, pill "N belu
 Edit kode/kategori/link affiliate per produk → menyebar ke semua postingan terkait. Untuk merapikan katalog & ganti link produk yang habis.
 
 ### Pengaturan
-Hashtag default, preset kategori, **counter nomor item** & **counter label folder** (bisa di-set untuk jaga-jaga), **Export/Import JSON**.
+Hashtag default, preset kategori, **counter nomor item** & **counter label folder** (bisa di-set untuk jaga-jaga), **URL + token Apps Script** (simpan ke Drive), **Backup database ke Drive** (Sync sekarang / Restore dari Drive), dan **Export/Import JSON** manual.
+
+---
+
+## Alur kerja: Tambah postingan & Batch
+
+### + Tambah postingan (`/tambah`)
+| Langkah | Isi |
+|---|---|
+| 1. Produk | Tempel link Shopee + kategori. Kode katalog otomatis, produk lama dipakai ulang (kode & affiliate sama). Label postingan = nomor berikutnya. |
+| 2. Foto produk | Upload foto produk (crop: tanpa tag harga / UI Shopee). |
+| 3. Try-on Canva | Pilih Base N + prompt try-on siap salin. Generate **1 kali** di Canva AI. |
+| 4. Upscale | Prompt upscale ChatGPT siap salin, lalu upload hasil upscale. |
+| 5. Sampul & katalog | Isi hook → render sampul + katalog → **otomatis tersimpan ke Drive**. |
+| 6. Collshp & caption | Daftar nama + link produk baru untuk diinput ke collshp, tempel link affiliate, salin caption. |
+| 7. Video (opsional) | Prompt video Gemini (full body / medium). |
+| 8. Selesai | Pengingat posting manual di TikTok (label konten AI, lagu). |
+
+Langkah terakhir tersimpan di `postings.wizard_step`, jadi bisa dilanjutkan dari dashboard.
+
+### + Batch (`/batch`)
+1. Tempel banyak link (+ kategori) sekaligus → duplikat dikenali.
+2. Padu padan produk jadi beberapa outfit (produk boleh dipakai ulang).
+3. Buat semua postingan sekaligus (satu `batch_id`) → halaman antrian `/batch/:id` berisi status tiap postingan + **satu daftar collshp gabungan**. Batch yang masih berjalan tampil di dashboard.
 
 ---
 
@@ -191,7 +241,9 @@ Untuk membuat gambar carousel siap-posting.
 ---
 
 ## Backup & keamanan
-- **Export/Import JSON** (Pengaturan) — backup & restore postingan + item (gambar tidak ikut; tersimpan di Storage). Lakukan berkala sebagai jaring pengaman. (Soal auto-pause lihat bagian berikut.)
+- **Backup otomatis ke Drive** (Pengaturan) — `ziyafits-db.json` di `My Drive/ziyafits-backup-db/`, diperbarui ±15 detik setelah tiap perubahan. Restore = atomik.
+- **Export/Import JSON** manual — cadangan tambahan (gambar tidak ikut; tersimpan di Storage).
+- **Repo ini publik**: token (Edge Function, Apps Script) tidak pernah di-commit; isi lewat secret / Pengaturan.
 - **RLS** — tiap user hanya bisa baca/tulis datanya sendiri; anon key di browser itu normal.
 - **Matikan pendaftaran** setelah akun jadi: `VITE_ALLOW_SIGNUP=false` + matikan signup di Supabase.
 
@@ -219,6 +271,11 @@ Itu saja — tidak ada body JSON yang perlu dikirim. (Endpoint juga menerima met
 
 ---
 
+## Pindah ke proyek Supabase baru
+Kalau proyek Supabase lama tidak bisa dibuka lagi, ikuti [`supabase/MIGRASI.md`](supabase/MIGRASI.md): skema + Edge Function dari repo ini, data dari backup Drive (`ziyafits-db.json`), foto produk dari Drive `Generate/backup-foto-produk/`.
+
+---
+
 ## Troubleshooting
 | Masalah | Solusi |
 |---|---|
@@ -234,7 +291,12 @@ Itu saja — tidak ada body JSON yang perlu dikirim. (Endpoint juga menerima met
 
 ## Struktur kode
 ```
-supabase/schema.sql      DDL + RLS + bucket Storage + fungsi reserve_item_numbers
+supabase/schema.sql      DDL + RLS + bucket Storage + RPC reserve_item_numbers, export_backup, restore_backup
+supabase/functions/      Edge Function import-image (token via secret IMPORT_TOKEN)
+supabase/MIGRASI.md      Panduan pindah ke proyek Supabase baru
+drive-bridge/Code.gs     Apps Script: simpan hasil ke Drive + backup/restore DB (token placeholder)
+api/carousel.js          Serverless: render sampul + katalog (opsional simpan ke Drive)
+api/_carousel-layout.js  Tata letak carousel (dipakai server & browser)
 api/resolve.js           Serverless Vercel: resolve short link Shopee
 api/_resolve-core.js     Logika resolve (dipakai juga middleware dev di vite.config.ts)
 api/keepalive.js         Keep-alive (dipanggil Vercel Cron harian — vercel.json) agar Supabase tidak auto-pause
@@ -244,9 +306,16 @@ src/lib/humanize.ts      Grain + color jitter + EXIF iPhone 13 (piexifjs)
 src/lib/db.ts            Query Supabase + counter atomik + import backup
 src/lib/images.ts        Upload/kompres/hapus gambar ke Storage
 src/lib/supabase.ts      Inisialisasi client
+src/lib/backup.ts        Sync otomatis & restore database ke/dari Drive
+src/lib/drive.ts         Kirim hasil ke Drive lewat Apps Script
+src/lib/carousel.ts      Render sampul & katalog di browser
+src/lib/prompts.ts       Prompt try-on, upscale, video (wizard)
+src/lib/batch.ts         Logika Mode batch
+public/base/             Gambar dasar Ziya + manifest.json (urutan Base N)
 src/context/             AuthContext + ToastContext
 src/pages/               LoginPage, DashboardPage, PostingEditorPage, ProductsPage,
-                         CollagePage, SettingsPage
+                         CollagePage, CollectionPage, SettingsPage,
+                         WizardPage (/tambah), BatchPage, BatchQueuePage
 src/components/          Layout, ProtectedRoute, ItemRow, CopyButton, SyncBadge,
-                         StageBadges, ImageGallery
+                         StageBadges, ImageGallery, BaseImagesPanel
 ```
