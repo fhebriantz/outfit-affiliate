@@ -12,6 +12,8 @@
  *   { token, action:"backup_get", name } -> baca isi file backup itu lagi (untuk restore).
  *   { token, action:"generates_get", label } -> ambil foto hasil <label>.jpg/.png dari folder Generates
  *   (base64), dipakai halaman Variasi untuk konten recap tanpa generate baru.
+ *   { token, action:"post_files", label } -> daftar file di Generate/<label> ({id,name,mime,size}), untuk antrian Buffer.
+ *   { token, action:"file_get", id } -> isi 1 file (base64), hanya file di folder Generate/Generates.
  *   File yang sama ditimpa (setContent), jadi id/link tetap dan Drive menyimpan riwayat versinya.
  * Response: { ok, folderId, folderUrl, files: [{ name, id, url }] }
  */
@@ -29,6 +31,8 @@ function doPost(e) {
     if (body.action === 'backup_put') return out(backupPut(body));
     if (body.action === 'backup_get') return out(backupGet(body));
     if (body.action === 'generates_get') return out(generatesGet(body));
+    if (body.action === 'post_files') return out(postFiles(body));
+    if (body.action === 'file_get') return out(fileGet(body));
     const label = String(body.label || '').trim();
     if (!/^[A-Za-z0-9 _-]{1,40}$/.test(label)) return out({ ok: false, error: 'label tidak valid' });
     const files = Array.isArray(body.files) ? body.files.slice(0, 10) : [];
@@ -62,20 +66,22 @@ function doPost(e) {
   }
 }
 
+// File hanya boleh diubah/dibaca kalau ada di folder Generates atau Generate/<label>.
+function allowed(file) {
+  const ps = file.getParents();
+  while (ps.hasNext()) {
+    const p = ps.next();
+    if (p.getId() === GENERATES_SHARED_ID) return true;
+    const gp = p.getParents();
+    while (gp.hasNext()) if (gp.next().getId() === GENERATE_FOLDER_ID) return true;
+  }
+  return false;
+}
+
 // Ganti nama / buang file hasil (hanya file di dalam folder Generate atau Generates).
 // { token, action:"manage", rename:[{id,name}], copy_to_generates:[{id,name}], trash:[id] }
 function manage(body) {
   const res = { ok: true, renamed: [], trashed: [], errors: [] };
-  function allowed(file) {
-    const ps = file.getParents();
-    while (ps.hasNext()) {
-      const p = ps.next();
-      if (p.getId() === GENERATES_SHARED_ID) return true;
-      const gp = p.getParents();
-      while (gp.hasNext()) if (gp.next().getId() === GENERATE_FOLDER_ID) return true;
-    }
-    return false;
-  }
   (body.rename || []).slice(0, 20).forEach(function (r) {
     try {
       const f = DriveApp.getFileById(String(r.id));
@@ -152,6 +158,32 @@ function generatesGet(body) {
   if (!best) return { ok: false, error: 'foto ' + label + ' tidak ada di Generates' };
   const blob = best.getBlob();
   return { ok: true, name: best.getName(), mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+// ---------- Antrian Buffer (hanya baca) ----------
+// { token, action:"post_files", label } -> { ok, files:[{id,name,mime,size}] } dari Generate/<label>
+function postFiles(body) {
+  const label = String(body.label || '').trim();
+  if (!/^[A-Za-z0-9 _-]{1,40}$/.test(label)) return { ok: false, error: 'label tidak valid' };
+  const it = DriveApp.getFolderById(GENERATE_FOLDER_ID).getFoldersByName(label);
+  if (!it.hasNext()) return { ok: false, error: 'folder Generate/' + label + ' tidak ada' };
+  const files = [];
+  const fi = it.next().getFiles();
+  while (fi.hasNext()) {
+    const f = fi.next();
+    if (f.isTrashed()) continue;
+    files.push({ id: f.getId(), name: f.getName(), mime: f.getMimeType(), size: f.getSize() });
+  }
+  return { ok: true, files: files };
+}
+
+// { token, action:"file_get", id } -> { ok, name, mime, data(base64) }
+function fileGet(body) {
+  const f = DriveApp.getFileById(String(body.id || ''));
+  if (!allowed(f)) return { ok: false, error: 'di luar folder hasil' };
+  if (f.getSize() > 45 * 1024 * 1024) return { ok: false, error: 'file terlalu besar (maks 45 MB)' };
+  const blob = f.getBlob();
+  return { ok: true, name: f.getName(), mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
 }
 
 function out(obj) {

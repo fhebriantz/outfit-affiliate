@@ -1,4 +1,22 @@
 export type PostingStatus = 'draft' | 'generated' | 'posted'
+export type BufferStatus = 'siap' | 'mengirim' | 'antri' | 'terkirim' | 'gagal'
+
+export interface BufferSentPost {
+  channel_id: string
+  service: string
+  post_id: string
+  due_at: string | null
+  notification: boolean
+}
+
+export interface BufferChannelCfg {
+  id: string
+  service: string
+  name?: string
+  enabled: boolean
+  /** true = mode notifikasi (Buffer mengingatkan, posting manual dari HP). */
+  notification: boolean
+}
 
 export interface Posting {
   id: string
@@ -17,6 +35,14 @@ export interface Posting {
   batch_id?: string | null
   /** Langkah terakhir yang dibuka di Mode langkah (1-8). */
   wizard_step?: number | null
+  /** Antrian Buffer: null | siap | antri | terkirim | gagal. */
+  buffer_status?: BufferStatus | null
+  buffer_media?: 'carousel' | 'video' | null
+  buffer_caption?: string | null
+  buffer_ready_at?: string | null
+  buffer_sent_at?: string | null
+  buffer_posts?: BufferSentPost[] | null
+  buffer_error?: string | null
   status: PostingStatus
   archived_at: string | null
   created_at: string
@@ -53,6 +79,11 @@ export interface Settings {
   /** URL Web App Apps Script (jembatan Drive) & token-nya. */
   drive_bridge_url?: string | null
   drive_bridge_token?: string | null
+  /** Antrian Buffer. */
+  buffer_api_key?: string | null
+  buffer_org_id?: string | null
+  buffer_channels?: BufferChannelCfg[] | null
+  buffer_max_ahead?: number | null
 }
 
 export const DEFAULT_HASHTAGS = '#recomendationoutfithijab #hijaboutfit #hijabootd'

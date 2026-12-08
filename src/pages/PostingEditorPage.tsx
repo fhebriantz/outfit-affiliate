@@ -44,6 +44,7 @@ import ItemRow from '../components/ItemRow'
 import ImageGallery from '../components/ImageGallery'
 import BaseImagesPanel from '../components/BaseImagesPanel'
 import StageBadges from '../components/StageBadges'
+import BufferPanel from '../components/BufferPanel'
 
 export default function PostingEditorPage() {
   const { id } = useParams<{ id: string }>()
@@ -777,6 +778,8 @@ export default function PostingEditorPage() {
           {caption}
         </pre>
       </section>
+
+      <BufferPanel posting={posting} caption={caption} onSave={savePosting} onReload={setPosting} />
 
       {/* Cek sinkron */}
       <section className="card space-y-2">
