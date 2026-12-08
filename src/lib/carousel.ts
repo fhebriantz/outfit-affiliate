@@ -66,3 +66,42 @@ export async function renderCarouselInBrowser(
   URL.revokeObjectURL(img.src)
   return out
 }
+
+/**
+ * Carousel "1 produk, banyak gaya" dari foto yang SUDAH ada (tanpa generate baru):
+ * slide 1 = sampul (foto look pertama + hook), lalu 1 slide katalog per look
+ * (foto look itu + daftar kodenya). Tata letak sama dengan carousel biasa.
+ */
+export async function renderLooksCarousel(
+  images: Blob[],
+  hook: string,
+  linesPerLook: string[][],
+): Promise<Blob[]> {
+  if (images.length === 0) throw new Error('Belum ada foto look')
+  await ensureFonts()
+  const imgs = await Promise.all(images.map(loadImage))
+  const slides: { img: HTMLImageElement; labels: ReturnType<typeof carouselLabels>[number] }[] = []
+  slides.push({ img: imgs[0], labels: carouselLabels({ hook, lines: [] })[0] })
+  imgs.forEach((img, i) => {
+    slides.push({ img, labels: carouselLabels({ hook: '', lines: (linesPerLook[i] ?? []).slice(0, 10) })[1] })
+  })
+  const out: Blob[] = []
+  for (const s of slides) {
+    const canvas = document.createElement('canvas')
+    canvas.width = W
+    canvas.height = H
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Canvas tidak didukung browser ini')
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, W, H)
+    drawImageCoverBlur(ctx, s.img)
+    for (const l of s.labels) drawLabel(ctx, l)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.97))
+    if (!blob) throw new Error('Gagal membuat gambar')
+    out.push(blob)
+  }
+  imgs.forEach((img) => URL.revokeObjectURL(img.src))
+  return out
+}

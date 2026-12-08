@@ -19,6 +19,13 @@ function IconProduk() {
     </svg>
   )
 }
+function IconVariasi() {
+  return (
+    <svg className={ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M17.5 14v7M14 17.5h7" />
+    </svg>
+  )
+}
 function IconCollage() {
   return (
     <svg className={ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -84,6 +91,9 @@ export default function Layout({ children }: { children: ReactNode }) {
             <NavLink to="/produk" className={navClass}>
               <IconProduk /> Produk
             </NavLink>
+            <NavLink to="/variasi" className={navClass}>
+              <IconVariasi /> Variasi
+            </NavLink>
             <NavLink to="/collage" className={navClass}>
               <IconCollage /> Collage
             </NavLink>
@@ -131,6 +141,9 @@ export default function Layout({ children }: { children: ReactNode }) {
               </NavLink>
               <NavLink to="/produk" className={itemClass} onClick={() => setMenuOpen(false)}>
                 <IconProduk /> Produk
+              </NavLink>
+              <NavLink to="/variasi" className={itemClass} onClick={() => setMenuOpen(false)}>
+                <IconVariasi /> Variasi
               </NavLink>
               <NavLink to="/collage" className={itemClass} onClick={() => setMenuOpen(false)}>
                 <IconCollage /> Collage
