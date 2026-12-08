@@ -70,6 +70,18 @@ alter table public.settings add column if not exists drive_bridge_url text;   --
 alter table public.settings add column if not exists drive_bridge_token text; -- token Code.gs
 alter table public.postings add column if not exists batch_id uuid;    -- postingan yang dibuat bersama (Tambah batch)
 alter table public.postings add column if not exists wizard_step int;  -- langkah terakhir Mode langkah
+-- Antrian Buffer (Edge Function buffer-queue)
+alter table public.postings add column if not exists buffer_status text;      -- null | siap | antri | terkirim | gagal
+alter table public.postings add column if not exists buffer_media text;       -- carousel | video
+alter table public.postings add column if not exists buffer_caption text;     -- caption final yang dikirim
+alter table public.postings add column if not exists buffer_ready_at timestamptz;
+alter table public.postings add column if not exists buffer_sent_at timestamptz;
+alter table public.postings add column if not exists buffer_posts jsonb;      -- [{channel_id, service, post_id, due_at, notification}]
+alter table public.postings add column if not exists buffer_error text;
+alter table public.settings add column if not exists buffer_api_key text;     -- API key Buffer (tidak ikut backup)
+alter table public.settings add column if not exists buffer_org_id text;
+alter table public.settings add column if not exists buffer_channels jsonb;   -- [{id, service, name, enabled, notification}]
+alter table public.settings add column if not exists buffer_max_ahead int not null default 3;
 create index if not exists postings_batch_id_idx on public.postings(batch_id);
 
 -- =============================================================
@@ -191,8 +203,8 @@ begin
     'postings', coalesce((select jsonb_agg(to_jsonb(p) order by p.created_at, p.id) from postings p where p.user_id = uid), '[]'::jsonb),
     'items',    coalesce((select jsonb_agg(to_jsonb(i) order by i.created_at, i.id) from items i where i.user_id = uid), '[]'::jsonb),
     'images',   coalesce((select jsonb_agg(to_jsonb(g) order by g.created_at, g.id) from images g where g.user_id = uid), '[]'::jsonb),
-    -- URL & token jembatan Drive sengaja tidak ikut.
-    'settings', (select to_jsonb(s) - 'drive_bridge_url' - 'drive_bridge_token' from settings s where s.user_id = uid)
+    -- URL & token jembatan Drive serta API key Buffer sengaja tidak ikut.
+    'settings', (select to_jsonb(s) - 'drive_bridge_url' - 'drive_bridge_token' - 'buffer_api_key' from settings s where s.user_id = uid)
   );
 end;
 $$;
@@ -271,3 +283,24 @@ revoke execute on function public.export_backup() from public, anon;
 revoke execute on function public.restore_backup(jsonb) from public, anon;
 grant execute on function public.export_backup() to authenticated;
 grant execute on function public.restore_backup(jsonb) to authenticated;
+
+-- =============================================================
+-- Jadwal pengisi antrian Buffer (pg_cron + pg_net), tiap jam menit ke-7.
+-- Token cron dibuat acak di tabel app_secrets (tanpa akses anon/authenticated).
+-- =============================================================
+create table if not exists public.app_secrets (name text primary key, value text not null);
+alter table public.app_secrets enable row level security;
+revoke all on public.app_secrets from anon, authenticated;
+insert into public.app_secrets (name, value)
+values ('buffer_cron_token', encode(extensions.gen_random_bytes(24), 'hex'))
+on conflict (name) do nothing;
+-- Jalankan sekali setelah Edge Function buffer-queue di-deploy (ganti <PROJECT_REF>):
+--   create extension if not exists pg_cron;
+--   select cron.schedule('buffer-queue-fill', '7 * * * *', $$
+--     select net.http_post(
+--       url := 'https://<PROJECT_REF>.supabase.co/functions/v1/buffer-queue',
+--       body := jsonb_build_object('action', 'fill', 'token',
+--                 (select value from public.app_secrets where name = 'buffer_cron_token')),
+--       headers := '{"Content-Type":"application/json"}'::jsonb,
+--       timeout_milliseconds := 150000)
+--   $$);

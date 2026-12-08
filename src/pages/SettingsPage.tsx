@@ -14,6 +14,7 @@ import {
   type SyncInfo,
 } from '../lib/backup'
 import { getSettings, saveSettings } from '../lib/db'
+import BufferSettingsCard from '../components/BufferSettingsCard'
 
 export default function SettingsPage() {
   const { user } = useAuth()
@@ -286,6 +287,8 @@ export default function SettingsPage() {
           {savingDrive ? 'Menyimpan…' : 'Simpan'}
         </button>
       </div>
+
+      {user && <BufferSettingsCard userId={user.id} />}
 
       <div className="card space-y-3">
         <div>
