@@ -9,6 +9,7 @@ import {
   getSettings,
   listAllItems,
   listItems,
+  listPostings,
   reserveFolderNumber,
   reserveNumbers,
   updateItem,
@@ -106,6 +107,7 @@ export default function WizardPage() {
   const [posting, setPosting] = useState<Posting | null>(null)
   const [items, setItems] = useState<Item[]>([])
   const [allItems, setAllItems] = useState<Item[]>([])
+  const [postingLabels, setPostingLabels] = useState<Record<string, string>>({})
   const [presets, setPresets] = useState<string[]>(DEFAULT_KATEGORI)
   const [defaultHashtags, setDefaultHashtags] = useState(DEFAULT_HASHTAGS)
   const [loading, setLoading] = useState(Boolean(id))
@@ -147,10 +149,11 @@ export default function WizardPage() {
   async function load() {
     if (!user) return
     try {
-      const [settings, all] = await Promise.all([getSettings(user.id), listAllItems()])
+      const [settings, all, posts] = await Promise.all([getSettings(user.id), listAllItems(), listPostings()])
       setPresets(settings.kategori_presets)
       setDefaultHashtags(settings.default_hashtags)
       setAllItems(all)
+      setPostingLabels(Object.fromEntries(posts.map((x) => [x.id, x.label || x.tanggal])))
       if (id) {
         const [p, its] = await Promise.all([getPosting(id), listItems(id)])
         setPosting(p)
@@ -193,9 +196,28 @@ export default function WizardPage() {
 
   const sortedItems = useMemo(() => items.slice().sort((a, b) => a.urutan - b.urutan), [items])
   const label = posting?.label ?? ''
-  const pendingItems = sortedItems.filter((it) => !(it.affiliate_link ?? '').trim())
+  // Produk yang sudah pernah dipakai di postingan lain dianggap SUDAH diinput ke
+  // collshp (walau link affiliate-nya belum ditempel ke app), jadi tidak ikut disalin lagi.
+  const earlierUse = useMemo(() => {
+    const map: Record<string, string> = {}
+    if (!posting) return map
+    for (const it of items) {
+      const key = parseShopeeKey(it.source_link)
+      const other = allItems.find(
+        (o) =>
+          o.posting_id !== posting.id &&
+          (o.my_number === it.my_number || (key !== null && parseShopeeKey(o.source_link) === key)),
+      )
+      if (other) map[it.id] = postingLabels[other.posting_id] ?? 'postingan lain'
+    }
+    return map
+  }, [items, allItems, posting, postingLabels])
+  const reusedItems = sortedItems.filter((it) => earlierUse[it.id])
+  const pendingItems = sortedItems.filter(
+    (it) => !(it.affiliate_link ?? '').trim() && !earlierUse[it.id],
+  )
   const namesBulk = pendingItems.map(collshpName).join('\n')
-  const linksBulk = buildSourceBulk(items, { onlyPending: true })
+  const linksBulk = buildSourceBulk(pendingItems, { onlyPending: false })
   const hashtags = posting?.caption_hashtags ?? defaultHashtags
   const caption = buildCaption(items, hashtags, posting?.catatan ?? '')
 
@@ -334,7 +356,7 @@ export default function WizardPage() {
       return
     }
     if (pendingItems.length === 0) {
-      toast('Semua produk sudah punya link affiliate', 'err')
+      toast('Tidak ada produk baru yang menunggu link affiliate', 'err')
       return
     }
     setApplyingAff(true)
@@ -430,7 +452,7 @@ export default function WizardPage() {
                   <li key={it.id} className="flex justify-between gap-2">
                     <span className="font-semibold text-gray-900">{collshpName(it)}</span>
                     <span className="text-xs text-gray-400">
-                      {(it.affiliate_link ?? '').trim() ? 'sudah ada affiliate' : 'produk baru'}
+                      {earlierUse[it.id] ? `sudah ada (postingan ${earlierUse[it.id]})` : 'produk baru'}
                     </span>
                   </li>
                 ))}
@@ -705,6 +727,18 @@ export default function WizardPage() {
       {step === 6 && posting && (
         <section className="card space-y-4">
           <h2 className="text-lg font-bold text-gray-900">6. Collshp &amp; caption</h2>
+          {reusedItems.length > 0 && (
+            <div className="rounded-lg bg-sec-50 p-3 text-sm text-gray-700">
+              <p className="font-semibold">Sudah pernah diinput ke collshp (tidak perlu diinput lagi):</p>
+              <ul className="mt-1 space-y-0.5">
+                {reusedItems.map((it) => (
+                  <li key={it.id}>
+                    {collshpName(it)} <span className="text-xs text-gray-500">· dari postingan {earlierUse[it.id]}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {pendingItems.length > 0 ? (
             <>
               <Steps>
@@ -748,7 +782,7 @@ export default function WizardPage() {
             </>
           ) : (
             <p className="rounded-lg bg-green-50 p-3 text-sm text-green-700">
-              ✓ Semua produk sudah punya link affiliate, tidak ada yang perlu diinput ke collshp.
+              ✓ Tidak ada produk baru yang perlu diinput ke collshp.
             </p>
           )}
 
@@ -812,7 +846,7 @@ export default function WizardPage() {
           </Steps>
           {pendingItems.length > 0 && (
             <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-700">
-              ⚠ {pendingItems.length} produk belum punya link affiliate. Pastikan sudah masuk collshp sebelum
+              ⚠ {pendingItems.length} produk baru belum punya link affiliate. Pastikan sudah masuk collshp sebelum
               posting.{' '}
               <button className="underline" onClick={() => goStep(6)}>
                 Ke langkah 6
