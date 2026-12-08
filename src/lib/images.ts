@@ -1,3 +1,4 @@
+import { scheduleBackup } from './backup'
 import { supabase } from './supabase'
 import type { PostingImage } from './types'
 
@@ -90,6 +91,7 @@ export async function uploadScreenshot(
     .select()
     .single()
   if (error) throw error
+  scheduleBackup()
   return data as PostingImage
 }
 
@@ -98,4 +100,5 @@ export async function deleteImage(image: PostingImage): Promise<void> {
   await supabase.storage.from(BUCKET).remove([image.path])
   const { error } = await supabase.from('images').delete().eq('id', image.id)
   if (error) throw error
+  scheduleBackup()
 }

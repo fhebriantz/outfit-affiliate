@@ -1,8 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
-import { getSettings, importBackup, listAllItems, listPostings, saveSettings } from '../lib/db'
-import { listAllImages } from '../lib/images'
+import {
+  exportBackup,
+  getLastSync,
+  onSync,
+  readDriveBackup,
+  restoreBackup,
+  summarize,
+  syncBackupToDrive,
+  validateBackup,
+  type BackupData,
+  type SyncInfo,
+} from '../lib/backup'
+import { getSettings, saveSettings } from '../lib/db'
 
 export default function SettingsPage() {
   const { user } = useAuth()
@@ -18,7 +29,12 @@ export default function SettingsPage() {
   const [savingFolder, setSavingFolder] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [restoringDrive, setRestoringDrive] = useState(false)
+  const [lastSync, setLastSync] = useState<SyncInfo | null>(getLastSync())
   const importRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => onSync(setLastSync), [])
 
   useEffect(() => {
     if (!user) return
@@ -94,12 +110,7 @@ export default function SettingsPage() {
   async function exportData() {
     setExporting(true)
     try {
-      const [postings, items, images] = await Promise.all([
-        listPostings(),
-        listAllItems(),
-        listAllImages(),
-      ])
-      const payload = { exported_at: new Date().toISOString(), version: 1, postings, items, images }
+      const payload = await exportBackup()
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -109,7 +120,7 @@ export default function SettingsPage() {
       a.click()
       a.remove()
       URL.revokeObjectURL(url)
-      toast(`Backup ${postings.length} postingan diunduh`)
+      toast(`Backup ${payload.postings.length} postingan diunduh`)
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Gagal export', 'err')
     } finally {
@@ -117,26 +128,58 @@ export default function SettingsPage() {
     }
   }
 
+  async function syncNow() {
+    setSyncing(true)
+    try {
+      await syncBackupToDrive()
+      toast('Database tersimpan ke Drive')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal sync ke Drive', 'err')
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  function confirmReplace(data: BackupData, sumber: string): boolean {
+    return confirm(
+      `Restore akan MENGGANTI semua data di database dengan isi ${sumber} (${summarize(data)}).\n\n` +
+        'Data sekarang disimpan dulu ke Drive (ziyafits-db-sebelum-restore.json). ' +
+        'Kalau restore gagal di tengah jalan, tidak ada data yang berubah. Lanjut?',
+    )
+  }
+
+  async function doRestore(data: BackupData) {
+    const res = await restoreBackup(data)
+    toast(`Restore berhasil: ${res.postings} postingan, ${res.items} item, ${res.images} gambar`)
+  }
+
+  async function restoreFromDrive() {
+    setRestoringDrive(true)
+    try {
+      const { data, updated } = await readDriveBackup()
+      const waktu = new Date(updated).toLocaleString('id-ID')
+      if (!confirmReplace(data, `backup Drive (${waktu})`)) return
+      await doRestore(data)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal restore dari Drive', 'err')
+    } finally {
+      setRestoringDrive(false)
+    }
+  }
+
   async function importData(file: File) {
     if (!user) return
     setImporting(true)
     try {
-      const text = await file.text()
-      const data = JSON.parse(text)
-      const postings = Array.isArray(data?.postings) ? data.postings : null
-      const items = Array.isArray(data?.items) ? data.items : []
-      if (!postings) {
-        toast('File tidak valid (tidak ada data postingan)', 'err')
-        return
+      let data: unknown
+      try {
+        data = JSON.parse(await file.text())
+      } catch {
+        throw new Error('File bukan JSON yang valid')
       }
-      if (
-        !confirm(
-          `Import akan MENAMBAHKAN ${postings.length} postingan & ${items.length} item ke akunmu (data lama tidak dihapus). Gambar tidak ikut. Lanjut?`,
-        )
-      )
-        return
-      const res = await importBackup(user.id, postings, items)
-      toast(`Berhasil import ${res.postings} postingan & ${res.items} item`)
+      validateBackup(data)
+      if (!confirmReplace(data, `file ${file.name}`)) return
+      await doRestore(data)
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Gagal import (file rusak?)', 'err')
     } finally {
@@ -246,10 +289,50 @@ export default function SettingsPage() {
 
       <div className="card space-y-3">
         <div>
-          <h2 className="font-bold text-gray-900">Backup data</h2>
+          <h2 className="font-bold text-gray-900">Backup database ke Drive</h2>
           <p className="mt-1 text-sm text-gray-500">
-            Export = unduh semua postingan & item jadi file JSON. Import = kembalikan data dari file
-            JSON (menambah, tidak menimpa). Gambar tidak ikut (file ada di Storage).
+            Setiap kali kamu menyimpan/menghapus data, database otomatis disalin ke Drive (folder{' '}
+            <code>ziyafits-backup-db</code>, file <code>ziyafits-db.json</code>) beberapa detik kemudian.
+            File yang sama selalu ditimpa; versi lama tetap bisa dibuka lewat “Kelola versi” di Drive.
+          </p>
+          <p className="mt-1 text-xs text-gray-400">
+            {lastSync
+              ? lastSync.ok
+                ? `Sync terakhir: ${new Date(lastSync.at).toLocaleString('id-ID')}`
+                : `Sync terakhir GAGAL (${new Date(lastSync.at).toLocaleString('id-ID')}): ${lastSync.error ?? ''}`
+              : 'Belum pernah sync dari perangkat ini.'}
+            {lastSync?.ok && lastSync.url ? (
+              <>
+                {' · '}
+                <a href={lastSync.url} target="_blank" rel="noreferrer" className="underline">
+                  buka file
+                </a>
+              </>
+            ) : null}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={syncNow} disabled={syncing} className="btn-primary">
+            {syncing ? 'Menyimpan ke Drive…' : 'Sync ke Drive sekarang'}
+          </button>
+          <button onClick={restoreFromDrive} disabled={restoringDrive} className="btn-secondary">
+            {restoringDrive ? 'Me-restore…' : 'Restore dari Drive'}
+          </button>
+        </div>
+        <p className="text-xs text-gray-400">
+          Restore MENGGANTI semua data dengan isi backup dalam satu transaksi: kalau gagal, database tidak
+          berubah sama sekali. Sebelum restore, data saat ini disimpan ke{' '}
+          <code>ziyafits-db-sebelum-restore.json</code>. Nomor katalog & label tidak pernah mundur. File gambar
+          di Storage tidak disentuh.
+        </p>
+      </div>
+
+      <div className="card space-y-3">
+        <div>
+          <h2 className="font-bold text-gray-900">Backup manual (file JSON)</h2>
+          <p className="mt-1 text-sm text-gray-500">
+            Export = unduh semua postingan, item & data gambar jadi file JSON. Import = GANTI isi database
+            dengan file JSON itu (aturan sama dengan Restore dari Drive).
           </p>
         </div>
         <input
@@ -271,7 +354,7 @@ export default function SettingsPage() {
             disabled={importing}
             className="btn-secondary"
           >
-            {importing ? 'Mengimpor…' : 'Import dari JSON'}
+            {importing ? 'Mengimpor…' : 'Import dari JSON (ganti data)'}
           </button>
         </div>
       </div>

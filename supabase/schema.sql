@@ -159,3 +159,112 @@ begin
   return v_new - p_count + 1;
 end;
 $$;
+-- =============================================================
+-- Backup & restore database (dipakai tombol Sync/Restore Drive di Pengaturan)
+-- export_backup(): snapshot konsisten semua data user (1 transaksi) -> jsonb.
+-- restore_backup(data): MENGGANTI semua data user dengan isi backup.
+--   Seluruh fungsi berjalan dalam SATU transaksi: kalau ada satu saja
+--   error (file rusak, data tidak cocok), semua dibatalkan otomatis dan
+--   database tetap seperti sebelum restore.
+-- File gambar di Storage tidak disentuh; counter nomor tidak pernah turun.
+-- =============================================================
+create or replace function public.export_backup()
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'Harus login untuk backup';
+  end if;
+  return jsonb_build_object(
+    'app', 'outfit-affiliate',
+    'version', 2,
+    'exported_at', now(),
+    'postings', coalesce((select jsonb_agg(to_jsonb(p) order by p.created_at, p.id) from postings p where p.user_id = uid), '[]'::jsonb),
+    'items',    coalesce((select jsonb_agg(to_jsonb(i) order by i.created_at, i.id) from items i where i.user_id = uid), '[]'::jsonb),
+    'images',   coalesce((select jsonb_agg(to_jsonb(g) order by g.created_at, g.id) from images g where g.user_id = uid), '[]'::jsonb),
+    -- URL & token jembatan Drive sengaja tidak ikut.
+    'settings', (select to_jsonb(s) - 'drive_bridge_url' - 'drive_bridge_token' from settings s where s.user_id = uid)
+  );
+end;
+$$;
+
+create or replace function public.restore_backup(p_data jsonb)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  v_postings jsonb := p_data -> 'postings';
+  v_items    jsonb := coalesce(p_data -> 'items', '[]'::jsonb);
+  v_images   jsonb := coalesce(p_data -> 'images', '[]'::jsonb);
+  v_settings jsonb := p_data -> 'settings';
+  n_p int; n_i int; n_g int;
+  v_max_num int; v_max_folder int;
+begin
+  if uid is null then
+    raise exception 'Harus login untuk restore';
+  end if;
+  if jsonb_typeof(v_postings) is distinct from 'array'
+     or jsonb_typeof(v_items) <> 'array'
+     or jsonb_typeof(v_images) <> 'array' then
+    raise exception 'File backup tidak valid (postings/items/images harus berupa daftar)';
+  end if;
+  if exists (select 1 from jsonb_array_elements(v_postings) e where coalesce(e ->> 'id', '') = '' or coalesce(e ->> 'tanggal', '') = '') then
+    raise exception 'File backup tidak valid (ada postingan tanpa id/tanggal)';
+  end if;
+
+  -- Hapus data lama milik user (item & gambar ikut terhapus lewat cascade).
+  delete from images   where user_id = uid;
+  delete from items    where user_id = uid;
+  delete from postings where user_id = uid;
+
+  -- Masukkan isi backup apa adanya (id asli dipertahankan), user_id dipaksa = user saat ini.
+  insert into postings
+  select * from jsonb_populate_recordset(null::postings, (
+    select coalesce(jsonb_agg(jsonb_build_object('created_at', now(), 'status', 'draft') || e || jsonb_build_object('user_id', uid)), '[]'::jsonb)
+    from jsonb_array_elements(v_postings) e));
+  get diagnostics n_p = row_count;
+
+  insert into items
+  select * from jsonb_populate_recordset(null::items, (
+    select coalesce(jsonb_agg(jsonb_build_object('id', gen_random_uuid(), 'created_at', now(), 'urutan', 1, 'my_number', 1) || e || jsonb_build_object('user_id', uid)), '[]'::jsonb)
+    from jsonb_array_elements(v_items) e));
+  get diagnostics n_i = row_count;
+
+  insert into images
+  select * from jsonb_populate_recordset(null::images, (
+    select coalesce(jsonb_agg(jsonb_build_object('id', gen_random_uuid(), 'created_at', now()) || e || jsonb_build_object('user_id', uid)), '[]'::jsonb)
+    from jsonb_array_elements(v_images) e));
+  get diagnostics n_g = row_count;
+
+  -- Settings: hashtag & kategori ikut backup; counter TIDAK PERNAH turun
+  -- (nomor katalog sudah terpakai di collshp, jangan sampai terpakai ulang).
+  insert into settings (user_id) values (uid) on conflict (user_id) do nothing;
+  select coalesce(max(my_number), 0) into v_max_num from items where user_id = uid;
+  select coalesce(max(nullif(regexp_replace(label, '\D', '', 'g'), '')::int), 0) into v_max_folder
+    from postings where user_id = uid and label ~ '^\s*\d+\s*$';
+  update settings s set
+    default_hashtags = coalesce(v_settings ->> 'default_hashtags', s.default_hashtags),
+    kategori_presets = coalesce((select array_agg(x) from jsonb_array_elements_text(
+                         case when jsonb_typeof(v_settings -> 'kategori_presets') = 'array' then v_settings -> 'kategori_presets' end) x),
+                         s.kategori_presets),
+    last_number = greatest(s.last_number, coalesce((v_settings ->> 'last_number')::int, 0), v_max_num),
+    last_folder = greatest(s.last_folder, coalesce((v_settings ->> 'last_folder')::int, 0), v_max_folder)
+  where s.user_id = uid;
+
+  return jsonb_build_object('postings', n_p, 'items', n_i, 'images', n_g);
+end;
+$$;
+
+revoke execute on function public.export_backup() from public, anon;
+revoke execute on function public.restore_backup(jsonb) from public, anon;
+grant execute on function public.export_backup() to authenticated;
+grant execute on function public.restore_backup(jsonb) to authenticated;
