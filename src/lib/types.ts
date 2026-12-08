@@ -46,6 +46,9 @@ export interface Settings {
   kategori_presets: string[]
   last_number: number
   last_folder: number
+  /** URL Web App Apps Script (jembatan Drive) & token-nya. */
+  drive_bridge_url?: string | null
+  drive_bridge_token?: string | null
 }
 
 export const DEFAULT_HASHTAGS = '#recomendationoutfithijab #hijaboutfit #hijabootd'

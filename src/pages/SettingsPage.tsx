@@ -10,6 +10,9 @@ export default function SettingsPage() {
   const [hashtags, setHashtags] = useState('')
   const [kategori, setKategori] = useState('')
   const [nextFolder, setNextFolder] = useState('')
+  const [driveUrl, setDriveUrl] = useState('')
+  const [driveToken, setDriveToken] = useState('')
+  const [savingDrive, setSavingDrive] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [savingFolder, setSavingFolder] = useState(false)
@@ -24,6 +27,8 @@ export default function SettingsPage() {
         setHashtags(s.default_hashtags)
         setKategori(s.kategori_presets.join(', '))
         setNextFolder(String((s.last_folder ?? 0) + 1))
+        setDriveUrl(s.drive_bridge_url ?? '')
+        setDriveToken(s.drive_bridge_token ?? '')
       })
       .catch((e) => toast(e instanceof Error ? e.message : 'Gagal memuat pengaturan', 'err'))
       .finally(() => setLoading(false))
@@ -47,6 +52,24 @@ export default function SettingsPage() {
       toast(e instanceof Error ? e.message : 'Gagal menyimpan', 'err')
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function saveDrive() {
+    if (!user) return
+    const url = driveUrl.trim()
+    if (url && !url.startsWith('https://script.google.com/')) {
+      toast('URL harus diawali https://script.google.com/', 'err')
+      return
+    }
+    setSavingDrive(true)
+    try {
+      await saveSettings(user.id, { drive_bridge_url: url || null, drive_bridge_token: driveToken.trim() || null })
+      toast('Jembatan Drive disimpan')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal menyimpan', 'err')
+    } finally {
+      setSavingDrive(false)
     }
   }
 
@@ -188,6 +211,37 @@ export default function SettingsPage() {
             sudah ada tetap dihormati agar tidak bentrok.
           </p>
         </div>
+      </div>
+
+      <div className="card space-y-3">
+        <div>
+          <h2 className="font-bold text-gray-900">Simpan otomatis ke Google Drive</h2>
+          <p className="mt-1 text-sm text-gray-500">
+            Dipakai tombol “Simpan ke Drive otomatis” di langkah 5 wizard. Isi dengan URL Web App Apps Script
+            (Deploy → Manage deployments, akhiran <code>/exec</code>) dan TOKEN di Code.gs.
+          </p>
+        </div>
+        <div>
+          <label className="label">URL Apps Script</label>
+          <input
+            className="input font-mono text-xs"
+            value={driveUrl}
+            onChange={(e) => setDriveUrl(e.target.value)}
+            placeholder="https://script.google.com/macros/s/.../exec"
+          />
+        </div>
+        <div>
+          <label className="label">Token</label>
+          <input
+            type="password"
+            className="input font-mono text-xs"
+            value={driveToken}
+            onChange={(e) => setDriveToken(e.target.value)}
+          />
+        </div>
+        <button onClick={saveDrive} disabled={savingDrive} className="btn-secondary">
+          {savingDrive ? 'Menyimpan…' : 'Simpan'}
+        </button>
       </div>
 
       <div className="card space-y-3">
