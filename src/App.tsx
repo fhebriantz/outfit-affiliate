@@ -12,6 +12,7 @@ import SettingsPage from './pages/SettingsPage'
 import WizardPage from './pages/WizardPage'
 import BatchPage from './pages/BatchPage'
 import BatchQueuePage from './pages/BatchQueuePage'
+import VariationsPage from './pages/VariationsPage'
 import { isSupabaseConfigured } from './lib/supabase'
 
 function SetupNeeded() {
@@ -65,6 +66,7 @@ export default function App() {
             ['/tambah/:id', <WizardPage />],
             ['/batch', <BatchPage />],
             ['/batch/:batchId', <BatchQueuePage />],
+            ['/variasi', <VariationsPage />],
           ] as const
         ).map(([path, page]) => (
           <Route

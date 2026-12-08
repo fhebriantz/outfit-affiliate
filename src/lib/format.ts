@@ -202,6 +202,8 @@ export function buildMultiCaption(
   slides: { label: string; items: Item[] }[],
   hashtags: string,
   header = SPILL_HEADER,
+  /** Nomor slide untuk postingan pertama (2 bila slide 1 = sampul). */
+  startSlide = 1,
 ): string {
   const sections: string[] = []
   if (header && header.trim()) sections.push(header.trim())
@@ -210,7 +212,7 @@ export function buildMultiCaption(
       .slice()
       .sort((a, b) => a.urutan - b.urutan)
       .map(collshpName)
-    const head = `Slide ${i + 1} :${s.label && s.label.trim() ? ` (${s.label.trim()})` : ''}`
+    const head = `Slide ${i + startSlide} :${s.label && s.label.trim() ? ` (${s.label.trim()})` : ''}`
     sections.push([head, ...baris].join('\n'))
   })
   sections.push(orderInfo(slides[0]?.items.slice().sort((a, b) => a.urutan - b.urutan).map(collshpName)[0]))

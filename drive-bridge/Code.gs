@@ -10,6 +10,8 @@
  *   { token, action:"manage", rename:[{id,name}], copy_to_generates:[{id,name}], trash:[id] } untuk merapikan file hasil.
  *   { token, action:"backup_put", name, content } -> TIMPA 1 file backup database (JSON) di folder BACKUP_FOLDER_NAME.
  *   { token, action:"backup_get", name } -> baca isi file backup itu lagi (untuk restore).
+ *   { token, action:"generates_get", label } -> ambil foto hasil <label>.jpg/.png dari folder Generates
+ *   (base64), dipakai halaman Variasi untuk konten recap tanpa generate baru.
  *   File yang sama ditimpa (setContent), jadi id/link tetap dan Drive menyimpan riwayat versinya.
  * Response: { ok, folderId, folderUrl, files: [{ name, id, url }] }
  */
@@ -26,6 +28,7 @@ function doPost(e) {
     if (body.action === 'manage') return out(manage(body));
     if (body.action === 'backup_put') return out(backupPut(body));
     if (body.action === 'backup_get') return out(backupGet(body));
+    if (body.action === 'generates_get') return out(generatesGet(body));
     const label = String(body.label || '').trim();
     if (!/^[A-Za-z0-9 _-]{1,40}$/.test(label)) return out({ ok: false, error: 'label tidak valid' });
     const files = Array.isArray(body.files) ? body.files.slice(0, 10) : [];
@@ -128,6 +131,27 @@ function backupGet(body) {
   const file = backupFile(name);
   if (!file) return { ok: false, error: 'file backup belum ada di Drive' };
   return { ok: true, id: file.getId(), url: file.getUrl(), updated: file.getLastUpdated().toISOString(), content: file.getBlob().getDataAsString('UTF-8') };
+}
+
+// ---------- Ambil foto hasil dari folder Generates (hanya baca) ----------
+// { token, action:"generates_get", label } -> { ok, name, mime, data(base64) }
+// Kalau ada beberapa file "<label>.*", diambil yang paling baru diubah.
+function generatesGet(body) {
+  const label = String(body.label || '').trim();
+  if (!/^[A-Za-z0-9 _-]{1,40}$/.test(label)) return { ok: false, error: 'label tidak valid' };
+  const folder = DriveApp.getFolderById(GENERATES_SHARED_ID);
+  let best = null;
+  ['.jpg', '.jpeg', '.png'].forEach(function (ext) {
+    const it = folder.getFilesByName(label + ext);
+    while (it.hasNext()) {
+      const f = it.next();
+      if (f.isTrashed()) continue;
+      if (!best || f.getLastUpdated() > best.getLastUpdated()) best = f;
+    }
+  });
+  if (!best) return { ok: false, error: 'foto ' + label + ' tidak ada di Generates' };
+  const blob = best.getBlob();
+  return { ok: true, name: best.getName(), mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
 }
 
 function out(obj) {

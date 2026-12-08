@@ -68,6 +68,10 @@ Dibuat dengan **React + Vite + TypeScript + Tailwind**, data di **Supabase** (gr
 **Halaman Produk** (katalog global)
 - Semua produk yang pernah dipakai (termasuk yang belum ada affiliate). **Edit kode, kategori, link sumber & link affiliate** di sini → perubahan **menyebar ke semua postingan** yang memakai produk itu. Edit di dalam postingan juga ikut menyebar bila link-nya sama. Pencarian by kode/kategori/link.
 
+**Variasi outfit** (`/variasi`, konten tanpa generate baru)
+- Mengelompokkan produk yang dipakai di 2+ postingan (mis. celana yang sama dengan atasan berbeda), lengkap dengan pasangan & hook tiap look, plus peringatan **outfit kembar** (kombinasi produk persis sama).
+- **Buat recap**: pilih look, foto diambil otomatis dari folder Drive Generates (`<nomor>.jpg`, butuh `Code.gs` terbaru dengan action `generates_get`) atau dipilih manual, lalu dirender carousel sampul ("1 Celana|3 Gaya") + 1 slide katalog per look, caption per slide, dan bisa disimpan jadi postingan baru (item & link affiliate ikut, tanpa input collshp lagi; slide ke Drive `Generate/<label>`).
+
 **Collage / Slide** (lihat bagian khusus di bawah)
 - Bikin carousel multi-slide, layer teks editable, pinch zoom, rasio per-slide, **humanizer**, **bagikan**.
 

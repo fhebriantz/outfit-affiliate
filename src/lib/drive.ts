@@ -76,3 +76,35 @@ export async function uploadToDrive(
   if (failed.length) throw new Error(`${failed.length} file gagal disimpan ke Drive`)
   return { folderUrl: json.folderUrl ?? '' }
 }
+
+/**
+ * Ambil foto hasil postingan (<label>.jpg) dari folder bersama Generates.
+ * Butuh Code.gs versi terbaru (action "generates_get").
+ */
+export async function fetchGenerateImage(bridge: DriveBridge, label: string): Promise<Blob> {
+  const r = await fetch(bridge.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ token: bridge.token, action: 'generates_get', label }),
+    redirect: 'follow',
+  })
+  const text = await r.text()
+  let json: { ok?: boolean; error?: string; mime?: string; data?: string }
+  try {
+    json = JSON.parse(text)
+  } catch {
+    throw new Error('Jawaban Drive tidak dikenali (cek URL Apps Script di Pengaturan)')
+  }
+  if (!json.ok || !json.data) {
+    const err = json.error ?? 'tidak diketahui'
+    // Apps Script lama tidak mengenal action ini -> jatuh ke jalur upload & menolak.
+    if (/label tidak valid|files kosong/.test(err)) {
+      throw new Error('Perbarui Code.gs di Apps Script (butuh fitur generates_get)')
+    }
+    throw new Error(err)
+  }
+  const bin = atob(json.data)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return new Blob([bytes], { type: json.mime || 'image/jpeg' })
+}
