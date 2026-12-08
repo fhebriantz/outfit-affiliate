@@ -227,6 +227,8 @@ export interface SyncCheck {
   label: string
   ok: boolean
   detail?: string
+  /** Opsional: tidak memengaruhi status lengkap/sinkron. */
+  optional?: boolean
 }
 
 /** Hitung daftar pemeriksaan sinkron untuk satu postingan. */
@@ -273,14 +275,15 @@ export function computeSyncChecks(
     },
     {
       key: 'ref_url',
-      label: 'Link referensi TikTok terisi',
+      label: 'Link referensi TikTok terisi (opsional)',
       ok: Boolean((posting.ref_url ?? '').trim()),
+      optional: true,
     },
   ]
 }
 
 export function isPostingSynced(checks: SyncCheck[]): boolean {
-  return checks.every((c) => c.ok)
+  return checks.every((c) => c.ok || c.optional)
 }
 
 export interface PostingStage {
@@ -329,7 +332,7 @@ export function incompleteReasons(stage: PostingStage, checks: SyncCheck[]): str
   const reasons: string[] = []
   if (stage.needsScreenshot) reasons.push('Belum upload screenshot referensi')
   if (stage.needsGenerate) reasons.push('Belum ada hasil generate (link Drive kosong)')
-  for (const c of checks) if (!c.ok) reasons.push(c.label)
+  for (const c of checks) if (!c.ok && !c.optional) reasons.push(c.label)
   return reasons
 }
 

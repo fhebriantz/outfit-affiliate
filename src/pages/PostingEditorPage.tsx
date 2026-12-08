@@ -781,7 +781,7 @@ export default function PostingEditorPage() {
         <ul className="space-y-1.5">
           {checks.map((c) => (
             <li key={c.key} className="flex items-center gap-2 text-sm">
-              <span className={c.ok ? 'text-green-600' : 'text-amber-500'}>{c.ok ? '✓' : '⚠'}</span>
+              <span className={c.ok ? 'text-green-600' : c.optional ? 'text-gray-400' : 'text-amber-500'}>{c.ok ? '✓' : c.optional ? '–' : '⚠'}</span>
               <span className="flex-1 text-gray-700">{c.label}</span>
               {c.detail && <span className="text-xs text-gray-400">{c.detail}</span>}
             </li>
