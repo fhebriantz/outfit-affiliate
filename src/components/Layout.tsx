@@ -77,41 +77,41 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b border-gray-100 bg-white/90 backdrop-blur">
-        <div className="relative mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
-          <Link to="/" className="flex items-center gap-2 font-bold text-brand-700">
+        <div className="relative mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
+          <Link to="/" className="flex shrink-0 items-center gap-2 whitespace-nowrap font-bold text-brand-700">
             <img src="/icon.svg" alt="" className="h-8 w-8 rounded-lg" />
             <span>Outfit Affiliate</span>
           </Link>
 
           {/* Nav atas: layar lebar */}
-          <nav className="hidden items-center gap-1 sm:flex">
-            <NavLink to="/" end className={navClass}>
-              <IconPosting /> Postingan
+          <nav className="hidden shrink-0 items-center gap-1 md:flex">
+            <NavLink to="/" end className={navClass} title="Postingan">
+              <IconPosting /> <span className="hidden lg:inline">Postingan</span>
             </NavLink>
-            <NavLink to="/produk" className={navClass}>
-              <IconProduk /> Produk
+            <NavLink to="/produk" className={navClass} title="Produk">
+              <IconProduk /> <span className="hidden lg:inline">Produk</span>
             </NavLink>
-            <NavLink to="/variasi" className={navClass}>
-              <IconVariasi /> Variasi
+            <NavLink to="/variasi" className={navClass} title="Variasi">
+              <IconVariasi /> <span className="hidden lg:inline">Variasi</span>
             </NavLink>
-            <NavLink to="/collage" className={navClass}>
-              <IconCollage /> Collage
+            <NavLink to="/collage" className={navClass} title="Collage">
+              <IconCollage /> <span className="hidden lg:inline">Collage</span>
             </NavLink>
-            <NavLink to="/koleksi" className={navClass}>
-              <IconKoleksi /> Koleksi
+            <NavLink to="/koleksi" className={navClass} title="Koleksi">
+              <IconKoleksi /> <span className="hidden lg:inline">Koleksi</span>
             </NavLink>
-            <NavLink to="/settings" className={navClass}>
-              <IconSetting /> Pengaturan
+            <NavLink to="/settings" className={navClass} title="Pengaturan">
+              <IconSetting /> <span className="hidden lg:inline">Pengaturan</span>
             </NavLink>
             <button onClick={handleLogout} className="btn-ghost gap-1.5" title={user?.email ?? ''}>
-              <IconLogout /> Keluar
+              <IconLogout /> <span className="hidden lg:inline">Keluar</span>
             </button>
           </nav>
 
           {/* Burger: mobile */}
           <button
             onClick={() => setMenuOpen((o) => !o)}
-            className="grid h-9 w-9 place-items-center rounded-lg text-gray-600 hover:bg-gray-100 sm:hidden"
+            className="grid h-9 w-9 place-items-center rounded-lg text-gray-600 hover:bg-gray-100 md:hidden"
             aria-label="Menu"
           >
             <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -133,7 +133,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           {/* Dropdown menu mobile */}
           {menuOpen && (
             <div
-              className="absolute right-4 top-full z-40 mt-1 w-52 overflow-hidden rounded-xl border border-gray-100 bg-white shadow-lg sm:hidden"
+              className="absolute right-4 top-full z-40 mt-1 w-52 overflow-hidden rounded-xl border border-gray-100 bg-white shadow-lg md:hidden"
               role="menu"
             >
               <NavLink to="/" end className={itemClass} onClick={() => setMenuOpen(false)}>
@@ -166,7 +166,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       </header>
 
       {/* Klik di luar menu untuk menutup */}
-      {menuOpen && <div className="fixed inset-0 z-20 sm:hidden" onClick={() => setMenuOpen(false)} />}
+      {menuOpen && <div className="fixed inset-0 z-20 md:hidden" onClick={() => setMenuOpen(false)} />}
 
       <main className="mx-auto max-w-3xl px-4 py-5 pb-16">{children}</main>
     </div>
