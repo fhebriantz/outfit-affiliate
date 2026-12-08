@@ -38,6 +38,7 @@ import { renderCarouselInBrowser } from '../lib/carousel'
 import { toJpeg, uploadToDrive, type DriveBridge } from '../lib/drive'
 import CopyButton from '../components/CopyButton'
 import ImageGallery from '../components/ImageGallery'
+import BufferPanel from '../components/BufferPanel'
 
 const STEPS = [
   'Produk',
@@ -970,8 +971,18 @@ export default function WizardPage() {
 
       {/* ---------- 8. Selesai ---------- */}
       {step === 8 && posting && (
+        <BufferPanel
+          title="8a. Jadwalkan lewat Buffer (otomatis)"
+          posting={posting}
+          caption={caption}
+          onSave={savePosting}
+          onReload={setPosting}
+        />
+      )}
+
+      {step === 8 && posting && (
         <section className="card space-y-4">
-          <h2 className="text-lg font-bold text-gray-900">8. Posting di TikTok</h2>
+          <h2 className="text-lg font-bold text-gray-900">8b. Atau posting manual di TikTok</h2>
           <Steps>
             <li>Upload sampul + katalog (atau video) di aplikasi TikTok @ziyafits.</li>
             <li>Tambahkan teks -ziyafits- di sampul.</li>

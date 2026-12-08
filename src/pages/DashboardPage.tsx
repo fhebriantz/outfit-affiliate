@@ -32,6 +32,7 @@ import {
 } from '../lib/format'
 import SyncBadge from '../components/SyncBadge'
 import StageBadges from '../components/StageBadges'
+import { BUFFER_STATUS_LABEL } from '../lib/buffer'
 
 const STATUS_LABEL: Record<string, string> = {
   draft: 'Draft',
@@ -435,6 +436,7 @@ export default function DashboardPage() {
                     </div>
                     <p className="mt-1 truncate text-sm text-gray-500">
                       {items.length} item · {STATUS_LABEL[p.status] ?? p.status}
+                      {p.buffer_status ? ` · Buffer: ${BUFFER_STATUS_LABEL[p.buffer_status]}` : ''}
                       {p.ref_nama ? ` · ref: ${p.ref_nama}` : ''}
                     </p>
                     {images.length > 0 && (

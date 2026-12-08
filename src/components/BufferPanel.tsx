@@ -15,7 +15,9 @@ export default function BufferPanel({
   caption,
   onSave,
   onReload,
+  title = '4. Jadwal posting (Buffer)',
 }: {
+  title?: string
   posting: Posting
   caption: string
   onSave: (patch: Partial<Posting>) => Promise<void>
@@ -57,7 +59,7 @@ export default function BufferPanel({
   return (
     <section className="card space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold text-gray-900">4. Jadwal posting (Buffer)</h2>
+        <h2 className="text-lg font-bold text-gray-900">{title}</h2>
         {status && (
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
