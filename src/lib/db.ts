@@ -1,3 +1,4 @@
+import { scheduleBackup } from './backup'
 import { supabase } from './supabase'
 import { DEFAULT_HASHTAGS, DEFAULT_KATEGORI, type Item, type Posting, type Settings } from './types'
 
@@ -25,29 +26,34 @@ export async function createPosting(userId: string, fields: Partial<Posting>): P
     .select()
     .single()
   if (error) throw error
+  scheduleBackup()
   return data as Posting
 }
 
 export async function updatePosting(id: string, fields: Partial<Posting>): Promise<void> {
   const { error } = await supabase.from('postings').update(fields).eq('id', id)
   if (error) throw error
+  scheduleBackup()
 }
 
 export async function deletePosting(id: string): Promise<void> {
   const { error } = await supabase.from('postings').delete().eq('id', id)
   if (error) throw error
+  scheduleBackup()
 }
 
 /** Soft delete: pindahkan postingan ke arsip (item & nomor tetap utuh). */
 export async function archivePosting(id: string, when: string): Promise<void> {
   const { error } = await supabase.from('postings').update({ archived_at: when }).eq('id', id)
   if (error) throw error
+  scheduleBackup()
 }
 
 /** Kembalikan postingan dari arsip. */
 export async function restorePosting(id: string): Promise<void> {
   const { error } = await supabase.from('postings').update({ archived_at: null }).eq('id', id)
   if (error) throw error
+  scheduleBackup()
 }
 
 // ---------- Items ----------
@@ -85,70 +91,20 @@ export async function createItem(userId: string, fields: Partial<Item>): Promise
     .select()
     .single()
   if (error) throw error
+  scheduleBackup()
   return data as Item
 }
 
 export async function updateItem(id: string, fields: Partial<Item>): Promise<void> {
   const { error } = await supabase.from('items').update(fields).eq('id', id)
   if (error) throw error
+  scheduleBackup()
 }
 
 export async function deleteItem(id: string): Promise<void> {
   const { error } = await supabase.from('items').delete().eq('id', id)
   if (error) throw error
-}
-
-/**
- * Restore data dari hasil export JSON ke akun user saat ini.
- * Membuat postingan & item BARU (id baru) — tidak menimpa data yang ada.
- * Gambar (file) tidak ikut karena tersimpan di Storage, bukan di JSON.
- */
-export async function importBackup(
-  userId: string,
-  postings: Partial<Posting>[],
-  items: Partial<Item>[],
-): Promise<{ postings: number; items: number }> {
-  const today = new Date().toISOString().slice(0, 10)
-  const idMap: Record<string, string> = {} // old posting id -> new id
-  let postingCount = 0
-  for (const p of postings) {
-    const created = await createPosting(userId, {
-      tanggal: p.tanggal || today,
-      label: p.label ?? null,
-      ref_nama: p.ref_nama ?? null,
-      ref_url: p.ref_url ?? null,
-      ref_tanggal: p.ref_tanggal ?? null,
-      caption_hashtags: p.caption_hashtags ?? null,
-      catatan: p.catatan ?? null,
-      drive_url: p.drive_url ?? null,
-      status: p.status ?? 'draft',
-      archived_at: p.archived_at ?? null,
-    })
-    if (p.id) idMap[p.id] = created.id
-    postingCount++
-  }
-
-  const itemRows = items
-    .filter((it) => it.posting_id && idMap[it.posting_id])
-    .map((it) => ({
-      user_id: userId,
-      posting_id: idMap[it.posting_id as string],
-      urutan: it.urutan ?? 1,
-      my_number: it.my_number ?? 1,
-      kategori: it.kategori ?? null,
-      ref_code: it.ref_code ?? null,
-      source_link: it.source_link ?? null,
-      affiliate_link: it.affiliate_link ?? null,
-    }))
-  // Insert per-batch agar tidak terlalu besar sekali kirim.
-  let itemCount = 0
-  for (let i = 0; i < itemRows.length; i += 200) {
-    const chunk = itemRows.slice(i, i + 200)
-    const { error } = await supabase.from('items').insert(chunk)
-    if (error) throw error
-    itemCount += chunk.length
-  }
-  return { postings: postingCount, items: itemCount }
+  scheduleBackup()
 }
 
 // ---------- Settings ----------
@@ -172,6 +128,7 @@ export async function getSettings(userId: string): Promise<Settings> {
 export async function saveSettings(userId: string, fields: Partial<Settings>): Promise<void> {
   const { error } = await supabase.from('settings').upsert({ user_id: userId, ...fields })
   if (error) throw error
+  scheduleBackup()
 }
 
 /**
@@ -183,7 +140,10 @@ export async function saveSettings(userId: string, fields: Partial<Settings>): P
 export async function reserveNumbers(userId: string, count: number): Promise<number> {
   // Jalur atomik (RPC Postgres) -> aman dari nomor kembar antar device.
   const { data, error } = await supabase.rpc('reserve_item_numbers', { p_count: count })
-  if (!error && typeof data === 'number') return data
+  if (!error && typeof data === 'number') {
+    scheduleBackup()
+    return data
+  }
   // Fallback kalau fungsi RPC belum dibuat di Supabase.
   const settings = await getSettings(userId)
   const maxItem = await getMaxNumber()
