@@ -35,6 +35,7 @@ import {
 } from '../lib/shopee'
 import { PROMPT_TRYON, PROMPT_UPSCALE, promptVideoFullBody, promptVideoMedium } from '../lib/prompts'
 import { renderCarouselInBrowser } from '../lib/carousel'
+import { toJpeg, uploadToDrive, type DriveBridge } from '../lib/drive'
 import CopyButton from '../components/CopyButton'
 import ImageGallery from '../components/ImageGallery'
 
@@ -129,6 +130,9 @@ export default function WizardPage() {
   const [upscaleUrl, setUpscaleUrl] = useState('')
   const [slides, setSlides] = useState<{ blob: Blob; url: string }[]>([])
   const [rendering, setRendering] = useState(false)
+  const [bridge, setBridge] = useState<DriveBridge | null>(null)
+  const [driveSaving, setDriveSaving] = useState(false)
+  const [driveDone, setDriveDone] = useState(false)
 
   // Langkah 6
   const [affPaste, setAffPaste] = useState('')
@@ -152,6 +156,11 @@ export default function WizardPage() {
       const [settings, all, posts] = await Promise.all([getSettings(user.id), listAllItems(), listPostings()])
       setPresets(settings.kategori_presets)
       setDefaultHashtags(settings.default_hashtags)
+      setBridge(
+        settings.drive_bridge_url && settings.drive_bridge_token
+          ? { url: settings.drive_bridge_url, token: settings.drive_bridge_token }
+          : null,
+      )
       setAllItems(all)
       setPostingLabels(Object.fromEntries(posts.map((x) => [x.id, x.label || x.tanggal])))
       if (id) {
@@ -332,6 +341,22 @@ export default function WizardPage() {
   function upscaleFileName(): string {
     const ext = upscale?.type === 'image/png' ? 'png' : 'jpg'
     return `${label}.${ext}`
+  }
+
+  async function saveToDrive() {
+    if (!bridge || !upscale || slides.length < 2 || !label) return
+    setDriveSaving(true)
+    try {
+      const { folderUrl } = await uploadToDrive(bridge, label, slideFiles)
+      await uploadToDrive(bridge, label, [{ name: `${label}.jpg`, blob: await toJpeg(upscale) }], 'generates')
+      if (folderUrl) await savePosting({ drive_url: folderUrl })
+      setDriveDone(true)
+      toast('Tersimpan di Google Drive')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal menyimpan ke Drive', 'err')
+    } finally {
+      setDriveSaving(false)
+    }
   }
 
   async function shareSlides() {
@@ -631,6 +656,7 @@ export default function WizardPage() {
               onChange={(e) => {
                 setUpscale(e.target.files?.[0] ?? null)
                 setSlides([])
+                setDriveDone(false)
               }}
             />
             <p className="mt-1 text-xs text-gray-400">
@@ -692,17 +718,33 @@ export default function WizardPage() {
               <button onClick={shareSlides} className="btn-secondary w-full">
                 Simpan / bagikan 2 slide sekaligus
               </button>
-              <div className="rounded-lg bg-sec-50 p-3 text-sm text-gray-700">
+              <div className="space-y-2 rounded-lg bg-sec-50 p-3 text-sm text-gray-700">
                 <p className="font-semibold">Simpan ke Google Drive</p>
-                <Steps>
+                <ul className="list-disc space-y-0.5 pl-5">
                   <li>
-                    Folder <strong>Generate/{label}</strong>: {label}-1-sampul.jpg, {label}-2-katalog.jpg (dan
-                    foto try-on Canva kalau mau).
+                    <strong>Generate/{label}</strong>: {label}-1-sampul.jpg, {label}-2-katalog.jpg
                   </li>
                   <li>
-                    Folder <strong>Generates</strong>: foto upscale dengan nama <strong>{upscaleFileName()}</strong>.
+                    <strong>Generates</strong>: {label}.jpg (foto upscale)
                   </li>
-                </Steps>
+                </ul>
+                {bridge ? (
+                  <button
+                    onClick={saveToDrive}
+                    disabled={driveSaving || driveDone}
+                    className="btn-primary w-full"
+                  >
+                    {driveSaving ? 'Mengupload…' : driveDone ? '✓ Tersimpan di Drive' : 'Simpan ke Drive otomatis'}
+                  </button>
+                ) : (
+                  <p className="text-xs text-gray-500">
+                    Simpan otomatis belum aktif: isi URL &amp; token Apps Script di{' '}
+                    <Link to="/settings" className="underline">
+                      Pengaturan
+                    </Link>
+                    . Sementara ini, unduh lalu upload manual ke folder di atas.
+                  </p>
+                )}
               </div>
             </>
           )}

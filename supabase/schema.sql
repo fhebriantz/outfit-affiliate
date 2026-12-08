@@ -66,6 +66,8 @@ create table if not exists public.settings (
 -- Tambah kolom counter untuk instalasi lama (aman dijalankan ulang).
 alter table public.settings add column if not exists last_number int not null default 0;
 alter table public.settings add column if not exists last_folder int not null default 0;
+alter table public.settings add column if not exists drive_bridge_url text;   -- URL Web App Apps Script (jembatan Drive)
+alter table public.settings add column if not exists drive_bridge_token text; -- token Code.gs
 
 -- =============================================================
 -- Row Level Security (RLS): tiap user hanya bisa lihat datanya sendiri
