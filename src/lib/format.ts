@@ -136,10 +136,20 @@ export function buildSourceBulk(items: Item[], opts: { onlyPending?: boolean } =
 }
 
 /** Blok info cara order yang dipasang sebelum hashtag. */
-export const ORDER_INFO = `Cara order
+export const ORDER_INFO = `Cara order:
 1. Klik link di bio
-2. Klik Titik 3 Kanan Atas, pilih "Buka di browser"
-3. Cari Produk sesuai nomor katalog, lalu Checkout`
+2. Cari nama persis seperti di atas (contoh: {contoh})
+3. Klik produknya, langsung checkout di Shopee`
+
+/** Nama produk persis seperti di collshp, mis. "B 105 ATASAN". */
+export function collshpName(it: Item): string {
+  const kat = ((it.kategori ?? 'item').trim() || 'item').toUpperCase()
+  return `${itemCode(it).toUpperCase()} ${kat}`
+}
+
+function orderInfo(contoh: string | undefined): string {
+  return ORDER_INFO.replace('{contoh}', contoh || 'B 105 ATASAN')
+}
 
 /**
  * Susun caption TikTok sesuai template:
@@ -156,21 +166,17 @@ export function buildCaption(
   items: Item[],
   hashtags: string,
   title = '',
-  intro = 'Detail outfit :',
+  intro = 'Detail outfit:',
 ): string {
   const baris = items
     .slice()
     .sort((a, b) => a.urutan - b.urutan)
-    .map((it) => {
-      const kat = (it.kategori ?? 'item').trim() || 'item'
-      const katCap = kat.charAt(0).toUpperCase() + kat.slice(1)
-      return `${katCap} __ ${itemCode(it).toUpperCase()}`
-    })
+    .map(collshpName)
   // Tiap section dipisah 1 baris kosong (join '\n\n'); di dalam section tetap '\n'.
   const sections: string[] = []
-  if (title && title.trim()) sections.push(title.trim())
+  sections.push(title && title.trim() ? title.trim() : `( ${SPILL_HEADER} )`)
   sections.push([intro, ...baris].join('\n'))
-  sections.push(ORDER_INFO)
+  sections.push(orderInfo(baris[0]))
   if (hashtags && hashtags.trim()) sections.push(hashtags.trim())
   return sections.join('\n\n')
 }
@@ -203,15 +209,11 @@ export function buildMultiCaption(
     const baris = s.items
       .slice()
       .sort((a, b) => a.urutan - b.urutan)
-      .map((it) => {
-        const kat = (it.kategori ?? 'item').trim() || 'item'
-        const katCap = kat.charAt(0).toUpperCase() + kat.slice(1)
-        return `${katCap} __ ${itemCode(it).toUpperCase()}`
-      })
+      .map(collshpName)
     const head = `Slide ${i + 1} :${s.label && s.label.trim() ? ` (${s.label.trim()})` : ''}`
     sections.push([head, ...baris].join('\n'))
   })
-  sections.push(ORDER_INFO)
+  sections.push(orderInfo(slides[0]?.items.slice().sort((a, b) => a.urutan - b.urutan).map(collshpName)[0]))
   if (hashtags && hashtags.trim()) sections.push(hashtags.trim())
   return sections.join('\n\n')
 }
