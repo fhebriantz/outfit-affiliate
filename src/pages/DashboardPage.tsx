@@ -7,6 +7,7 @@ import {
   createItem,
   createPosting,
   deletePosting,
+  getSettings,
   listAllItems,
   listItems,
   listPostings,
@@ -16,7 +17,9 @@ import {
   updatePosting,
 } from '../lib/db'
 import { imagePublicUrl, listAllImages } from '../lib/images'
+import { duplicateToAccount, otherAccounts } from '../lib/crossAccount'
 import { DEFAULT_TITLE } from '../lib/types'
+import type { Account } from '../lib/accounts'
 import type { Item, Posting, PostingImage, PostingStatus } from '../lib/types'
 import {
   computePostingStage,
@@ -141,6 +144,18 @@ export default function DashboardPage() {
       navigate(`/posting/${dup.id}`)
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Gagal menduplikat', 'err')
+    }
+  }
+
+  async function handleCopyToAccount(p: Posting, account: Account) {
+    if (!user) return
+    try {
+      const st = await getSettings(user.id)
+      const dup = await duplicateToAccount(user.id, p, account, st.default_hashtags)
+      toast(`Disalin ke ${account}: postingan ${dup.label}`)
+      navigate(`/posting/${dup.id}`)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal menyalin ke akun', 'err')
     }
   }
 
@@ -498,6 +513,19 @@ export default function DashboardPage() {
                       <option value="draft">Draft</option>
                       <option value="generated">Generate</option>
                       <option value="posted">Posted</option>
+                    </select>
+                    <select
+                      value=""
+                      onChange={(e) => e.target.value && handleCopyToAccount(p, e.target.value as Account)}
+                      className="rounded-md border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-600 outline-none focus:border-brand-400"
+                      title="Salin outfit yang sama ke akun lain (base & caption beda)"
+                    >
+                      <option value="">Salin ke akun…</option>
+                      {otherAccounts(p).map((a) => (
+                        <option key={a} value={a}>
+                          {a}
+                        </option>
+                      ))}
                     </select>
                     <button
                       onClick={() => handleDuplicate(p)}
