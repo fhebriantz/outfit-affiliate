@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import AccountSelect from './AccountSelect'
 import { accountOf, usesDrive } from '../lib/accounts'
 import { listBufferMedia, uploadBufferSlides } from '../lib/bufferMedia'
@@ -38,6 +38,18 @@ export default function BufferPanel({
   const slideInput = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
   const [waiting, setWaiting] = useState<string[] | null>(null)
+
+  // Tampilkan file yang sudah tersimpan (mis. dari langkah 5), supaya tidak perlu upload ulang.
+  useEffect(() => {
+    if (!toBuffer || !posting.label) return
+    let alive = true
+    listBufferMedia(posting.user_id, posting.label)
+      .then((l) => alive && setWaiting(l))
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [toBuffer, posting.user_id, posting.label, posting.buffer_status])
 
   /** Akun tanpa Drive: unggah sampul + katalog (urut pilihan) ke penyimpanan sementara. */
   async function uploadSlides(list: FileList | null) {
@@ -166,10 +178,14 @@ export default function BufferPanel({
             onChange={(e) => uploadSlides(e.target.files)}
           />
           <button onClick={() => slideInput.current?.click()} disabled={uploading} className="btn-secondary">
-            {uploading ? 'Mengupload…' : 'Pilih & upload gambar'}
+            {uploading ? 'Mengupload…' : waiting?.length ? 'Ganti gambar' : 'Pilih & upload gambar'}
           </button>
           {waiting && (
-            <p className="text-xs text-gray-600">Menunggu dikirim: {waiting.length ? waiting.join(', ') : '(kosong)'}</p>
+            <p className={'text-xs ' + (waiting.length ? 'font-medium text-green-700' : 'text-gray-600')}>
+              {waiting.length
+                ? `✓ Sudah tersimpan, tidak perlu upload lagi: ${waiting.join(', ')}`
+                : 'Belum ada file tersimpan.'}
+            </p>
           )}
         </div>
       )}
@@ -228,6 +244,23 @@ export default function BufferPanel({
         {status !== 'terkirim' && status !== 'mengirim' && (
           <button onClick={sendNow} disabled={sending} className="btn-secondary">
             {sending ? 'Mengirim…' : 'Kirim ke antrian sekarang'}
+          </button>
+        )}
+        {status === 'terkirim' && (
+          <button
+            onClick={() => {
+              if (!confirm('Kirim ulang ke Buffer? Pakai ini kalau post terhapus di Buffer padahal belum tayang. File slide/video perlu disimpan lagi bila sudah terhapus.')) return
+              onSave({
+                buffer_status: null,
+                buffer_ready_at: null,
+                buffer_sent_at: null,
+                buffer_posts: null,
+                buffer_error: null,
+              })
+            }}
+            className="btn-ghost text-xs"
+          >
+            Terhapus di Buffer? Kirim ulang
           </button>
         )}
         {(status === 'antri' || status === 'terkirim') && (posting.buffer_posts ?? []).length > 0 && (
