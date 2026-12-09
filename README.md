@@ -391,6 +391,7 @@ supabase/schema.sql      DDL + RLS + bucket Storage + RPC reserve_item_numbers, 
 supabase/functions/      Edge Function import-image, buffer-queue (antrian + sinkron Buffer), product-photos (foto produk dari Drive); token via secret IMPORT_TOKEN
 supabase/MIGRASI.md      Panduan pindah ke proyek Supabase baru
 chrome-extension/        Ekstensi Chrome: unduh foto produk Shopee dengan nama {shop}_{item}_{id}
+scripts/ext-product-list.mjs    Buat antrian produk (chrome-extension/products.json) untuk mode semi-otomatis ekstensi
 scripts/import-foto-produk.mjs  Impor hasil ekstensi ke Drive Foto Produk/<kode> + sinkron
 drive-bridge/Code.gs     Apps Script: simpan hasil ke Drive, backup/restore DB, file Buffer, folder Foto Produk (token placeholder)
 api/carousel.js          Serverless: render sampul + katalog (opsional simpan ke Drive)

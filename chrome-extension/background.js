@@ -26,6 +26,14 @@ async function downloadOne(it) {
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === 'queue') {
+    // Antrian produk (dibuat scripts/ext-product-list.mjs). Tidak ada file = mode biasa tanpa antrian.
+    fetch(chrome.runtime.getURL('products.json'))
+      .then((r) => (r.ok ? r.json() : { items: [] }))
+      .then((j) => sendResponse({ items: j.items ?? [] }))
+      .catch(() => sendResponse({ items: [] }))
+    return true
+  }
   if (msg?.type !== 'download') return
   ;(async () => {
     const results = []
