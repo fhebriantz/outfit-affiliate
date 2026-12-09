@@ -5,39 +5,40 @@
 const FOLDER = 'shopee-produk'
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }
 
+/** Ambil gambar dulu (tahu MIME-nya), lalu unduh sebagai data URL dengan nama final.
+ *  Tidak memakai onDeterminingFilename (bisa tertahan oleh ekstensi unduhan lain). */
+async function downloadOne(it) {
+  const r = await fetch(it.url)
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  const blob = await r.blob()
+  const ext = EXT[blob.type] || 'jpg'
+  const buf = new Uint8Array(await blob.arrayBuffer())
+  let bin = ''
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+  const dataUrl = `data:${blob.type || 'image/jpeg'};base64,${btoa(bin)}`
+  await chrome.downloads.download({
+    url: dataUrl,
+    filename: `${FOLDER}/${it.name}.${ext}`,
+    conflictAction: 'overwrite',
+    saveAs: false,
+  })
+  return `${it.name}.${ext}`
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type !== 'download') return
   ;(async () => {
     const results = []
     for (const it of msg.items) {
       try {
-        const id = await chrome.downloads.download({ url: it.url, conflictAction: 'overwrite', saveAs: false })
-        // Simpan nama dasar per id unduhan; nama final ditentukan di onDeterminingFilename.
-        await chrome.storage.session.set({ ['dl:' + id]: it.name })
-        results.push({ name: it.name, ok: true })
+        results.push({ name: await downloadOne(it), ok: true })
       } catch (e) {
-        results.push({ name: it.name, ok: false, error: String(e) })
+        results.push({ name: it.name, ok: false, error: String(e?.message ?? e) })
       }
     }
     sendResponse({ results })
   })()
   return true // jawaban async
-})
-
-chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
-  // Hanya unduhan dari ekstensi ini; unduhan lain di Chrome dibiarkan apa adanya.
-  if (item.byExtensionId !== chrome.runtime.id) return
-  chrome.storage.session.get('dl:' + item.id).then((got) => {
-    const base = got['dl:' + item.id]
-    if (!base) {
-      suggest()
-      return
-    }
-    const ext = EXT[item.mime] || 'jpg'
-    suggest({ filename: `${FOLDER}/${base}.${ext}`, conflictAction: 'overwrite' })
-    chrome.storage.session.remove('dl:' + item.id)
-  })
-  return true // suggest dipanggil async
 })
 
 // Klik ikon ekstensi di toolbar -> buka panel. Kalau tab dibuka sebelum ekstensi dipasang

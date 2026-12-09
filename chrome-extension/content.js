@@ -112,9 +112,19 @@
       go.disabled = true
       status.textContent = 'Mengunduh…'
       const items = [...picked].map((id) => ({ url: full(id), name: `${key.shop}_${key.item}_${id}` }))
-      const res = await chrome.runtime.sendMessage({ type: 'download', items })
-      const ok = (res?.results ?? []).filter((r) => r.ok).length
-      status.textContent = `${ok}/${items.length} foto diunduh ke Downloads/shopee-produk/`
+      try {
+        const res = await Promise.race([
+          chrome.runtime.sendMessage({ type: 'download', items }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('waktu habis (60 dtk)')), 60000)),
+        ])
+        const rs = res?.results ?? []
+        const bad = rs.filter((r) => !r.ok)
+        status.textContent =
+          `${rs.length - bad.length}/${items.length} foto diunduh ke Downloads/shopee-produk/` +
+          (bad.length ? ` · gagal: ${bad.map((r) => r.error).join('; ')}` : '')
+      } catch (e) {
+        status.textContent = `Gagal: ${e?.message ?? e}. Coba reload ekstensi di chrome://extensions lalu refresh halaman.`
+      }
       go.disabled = false
     }
     panel.append(go, status)
