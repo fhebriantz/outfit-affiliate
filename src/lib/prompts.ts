@@ -3,7 +3,7 @@
 
 /** Prompt try-on di Canva AI (1x generate per postingan). */
 export const PROMPT_TRYON = `Virtual try-on. The first image is the model (base photo). Keep her exactly the same: face, sunglasses, hijab, pose, hand position, body proportions, height and leg length, mirror, room, lighting and camera angle. Do not make the legs longer or the body slimmer.
-Dress her in the clothing items from the other reference images (product photos). Match each product exactly: color, pattern, print, text/logo, cut, length, fit and fabric texture. Use only the products shown; ignore price tags, text, stickers or app interface in the product photos. If a product photo shows a bag, she carries that one bag; otherwise she has no bag.
+Dress her in the clothing items from the other reference images (product photos). Match each product exactly: color, pattern, print, text/logo, cut, length, fit and fabric texture. Use only the products shown; ignore price tags, text, stickers or app interface in the product photos. Bags: if a product photo shows a bag, she carries that one bag instead of any bag in the base photo. If no product photo shows a bag, keep the bag from the base photo exactly as it is (same bag, same shoulder, same position); if the base photo has no bag, do not add one.
 The phone in her hand is an iPhone 15 Pro with a plain matte black case, back facing the mirror, only the square triple-camera module visible, no logo, no text, no picture on the case.
 Realistic mirror selfie, portrait 3:4, photorealistic, natural fabric folds, no extra accessories, no text, no watermark.`
 
