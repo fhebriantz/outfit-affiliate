@@ -1,6 +1,8 @@
 // Content script halaman Shopee: tombol "Foto produk" -> panel pilih gambar -> unduh.
 // Tidak ada otomatisasi: hanya membaca gambar yang sudah tampil di halaman saat kamu klik.
 ;(() => {
+  if (window.__fotoProdukShopee) return // sudah dipasang (mis. disuntik ulang dari ikon toolbar)
+  window.__fotoProdukShopee = true
   const CDN = /https?:\/\/[^"'()\s,]*?(?:susercontent\.com|cf\.shopee\.co\.id)\/file\/([A-Za-z0-9_-]+)/g
   let panel = null
   let button = null
@@ -99,10 +101,10 @@
     if (!ids.length) grid.append(el('p', 'grid-column:1/-1;color:#999', 'Belum ada gambar terdeteksi. Tunggu halaman selesai dimuat.'))
     panel.append(grid)
 
-    const status = el('p', 'margin:10px 0 0;font-size:12px;color:#666')
+    const status = el('p', 'margin:8px 0 0;font-size:13px;color:#333;font-weight:500')
     const go = el(
       'button',
-      'margin-top:12px;width:100%;border:0;border-radius:8px;padding:10px;background:#ee4d2d;color:#fff;font-weight:600;cursor:pointer',
+      'width:100%;border:0;border-radius:8px;padding:10px;background:#ee4d2d;color:#fff;font-weight:600;cursor:pointer',
       'Unduh (0)',
     )
     go.disabled = true
@@ -110,12 +112,25 @@
       go.disabled = true
       status.textContent = 'Mengunduh…'
       const items = [...picked].map((id) => ({ url: full(id), name: `${key.shop}_${key.item}_${id}` }))
-      const res = await chrome.runtime.sendMessage({ type: 'download', items })
-      const ok = (res?.results ?? []).filter((r) => r.ok).length
-      status.textContent = `${ok}/${items.length} foto diunduh ke Downloads/shopee-produk/`
+      try {
+        const res = await Promise.race([
+          chrome.runtime.sendMessage({ type: 'download', items }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('waktu habis (60 dtk)')), 60000)),
+        ])
+        const rs = res?.results ?? []
+        const bad = rs.filter((r) => !r.ok)
+        status.textContent =
+          `${rs.length - bad.length}/${items.length} foto diunduh ke Downloads/shopee-produk/` +
+          (bad.length ? ` · gagal: ${bad.map((r) => r.error).join('; ')}` : '')
+      } catch (e) {
+        status.textContent = `Gagal: ${e?.message ?? e}. Coba reload ekstensi di chrome://extensions lalu refresh halaman.`
+      }
       go.disabled = false
     }
-    panel.append(go, status)
+    // Tombol Unduh + status menempel di bawah panel (tidak perlu scroll).
+    const foot = el('div', 'position:sticky;bottom:-14px;margin:12px -14px -14px;padding:12px 14px 14px;background:#fff;border-top:1px solid #eee;box-shadow:0 -6px 12px rgba(0,0,0,.06)')
+    foot.append(go, status)
+    panel.append(foot)
     document.body.append(panel)
   }
 
@@ -130,13 +145,20 @@
     if (button) return
     button = el(
       'button',
-      'position:fixed;right:20px;bottom:90px;z-index:2147483646;border:0;border-radius:999px;padding:12px 16px;' +
+      'position:fixed;left:20px;bottom:20px;z-index:2147483647;border:0;border-radius:999px;padding:12px 16px;' +
         'background:#ee4d2d;color:#fff;font:600 14px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.3);cursor:pointer',
       '📷 Foto produk',
     )
     button.onclick = openPanel
     document.body.append(button)
   }
+
+  chrome.runtime.onMessage.addListener((msg, _s, reply) => {
+    if (msg?.type !== 'open') return
+    if (productKey(location.href)) openPanel()
+    else alert('Buka halaman produk Shopee dulu (alamat berisi -i.<toko>.<item> atau /product/<toko>/<item>).')
+    reply({ ok: true })
+  })
 
   // Shopee = SPA: pantau perubahan URL.
   setInterval(() => {
