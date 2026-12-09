@@ -43,11 +43,12 @@ export async function renderCarouselInBrowser(
   image: Blob,
   hook: string,
   lines: string[],
+  account?: string,
 ): Promise<Blob[]> {
   await ensureFonts()
   const img = await loadImage(image)
   const out: Blob[] = []
-  for (const labels of carouselLabels({ hook, lines: lines.slice(0, 10) })) {
+  for (const labels of carouselLabels({ hook, lines: lines.slice(0, 10), account })) {
     const canvas = document.createElement('canvas')
     canvas.width = W
     canvas.height = H

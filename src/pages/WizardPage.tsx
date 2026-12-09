@@ -393,7 +393,7 @@ export default function WizardPage() {
     setRendering(true)
     try {
       const lines = sortedItems.map(collshpName)
-      const blobs = await renderCarouselInBrowser(upscale, posting?.hook ?? '', lines)
+      const blobs = await renderCarouselInBrowser(upscale, posting?.hook ?? '', lines, accountOf(posting))
       slides.forEach((s) => URL.revokeObjectURL(s.url))
       setSlides(blobs.map((blob) => ({ blob, url: URL.createObjectURL(blob) })))
       if (posting && posting.status === 'draft') savePosting({ status: 'generated' })
@@ -802,7 +802,7 @@ export default function WizardPage() {
               placeholder="GRWM|Pizza Tee x Wide Pants"
             />
             <p className="mt-1 text-xs text-gray-400">
-              Tanda | = ganti baris. Pendek saja (2 baris). Sampul tanpa watermark; tambahkan -ziyafits- di
+              Tanda | = ganti baris. Pendek saja (2 baris). Sampul tanpa watermark; tambahkan -{account}- di
               TikTok.
             </p>
           </div>
@@ -1051,8 +1051,8 @@ export default function WizardPage() {
         <section className="card space-y-4">
           <h2 className="text-lg font-bold text-gray-900">8b. Atau posting manual di TikTok</h2>
           <Steps>
-            <li>Upload sampul + katalog (atau video) di aplikasi TikTok @ziyafits.</li>
-            <li>Tambahkan teks -ziyafits- di sampul.</li>
+            <li>Upload sampul + katalog (atau video) di aplikasi TikTok @{account}.</li>
+            <li>Tambahkan teks -{account}- di sampul.</li>
             <li>Pilih lagu yang sedang trending dari aplikasi TikTok.</li>
             <li>Nyalakan label konten AI.</li>
             <li>Tempel caption dari langkah 6, lalu posting.</li>
