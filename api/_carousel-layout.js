@@ -22,8 +22,9 @@ export function labelFont(l) {
 }
 
 /** Label sama seperti autoCarousel() di app. */
-export function carouselLabels({ hook, lines }) {
-  const watermark = { text: WATERMARK, x: 0.5, y: 0.955, size: 22, color: 'white', align: 'center', font: 'serif' }
+export function carouselLabels({ hook, lines, account }) {
+  const mark = account ? `-${account}-` : WATERMARK
+  const watermark = { text: mark, x: 0.5, y: 0.955, size: 22, color: 'white', align: 'center', font: 'serif' }
   const h = (hook ?? '').trim()
   const cover = [
     // Tanpa watermark: user menambahkan -ziyafits- sendiri di TikTok (khusus sampul).

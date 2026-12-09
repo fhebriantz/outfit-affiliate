@@ -14,7 +14,7 @@ export interface CarouselLabel {
   plain?: boolean
 }
 export function labelFont(l: CarouselLabel): string
-export function carouselLabels(input: { hook: string; lines: string[] }): CarouselLabel[][]
+export function carouselLabels(input: { hook: string; lines: string[]; account?: string }): CarouselLabel[][]
 type Ctx = CanvasRenderingContext2D
 type Img = CanvasImageSource & { width: number; height: number }
 export function drawImageCoverBlur(ctx: Ctx, img: Img): void
