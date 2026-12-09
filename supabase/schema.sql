@@ -55,7 +55,7 @@ create table if not exists public.images (
 );
 create index if not exists images_posting_id_idx on public.images (posting_id);
 -- Foto produk dari Drive (Edge Function product-photos): item_number = my_number produk di foto,
--- drive_file_id = file sumber di Drive Generate/<kode item>/ (null = foto lama/manual).
+-- drive_file_id = file sumber di Drive "Foto Produk/<kode item>" (null = foto lama/manual).
 alter table public.images add column if not exists item_number int;
 alter table public.images add column if not exists drive_file_id text;
 create index if not exists images_user_item_idx on public.images (user_id, item_number);

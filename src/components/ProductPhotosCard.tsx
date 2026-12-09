@@ -28,9 +28,10 @@ export default function ProductPhotosCard() {
       <div>
         <h2 className="font-bold text-gray-900">Foto produk dari Google Drive</h2>
         <p className="mt-1 text-sm text-gray-500">
-          Taruh foto polos produk di folder Drive <code>Generate/&lt;kode item&gt;</code> (mis.{' '}
-          <code>Generate/B 130</code>). Foto itu otomatis menggantikan foto lama produk tersebut di semua postingan
-          yang memakainya, dicek tiap jam. Folder yang masih kosong tidak diubah.
+          Taruh foto polos produk di folder Drive <code>Foto Produk/&lt;kode item&gt;</code> (mis.{' '}
+          <code>Foto Produk/B 130</code>). Foto itu otomatis masuk ke semua postingan yang memakai produk tersebut
+          dan menggantikan foto lama produk itu, dicek tiap jam. Folder produk baru dibuat otomatis; folder yang masih
+          kosong tidak diubah. Foto yang kamu unggah manual di app tidak disentuh.
         </p>
       </div>
       <button onClick={run} disabled={busy} className="btn-primary">
@@ -41,6 +42,7 @@ export default function ProductPhotosCard() {
           <p>
             {last.products} produk dicek · {last.replaced.length} diperbarui · {last.unchanged} sudah sama ·{' '}
             {last.empty} folder belum ada foto
+            {last.created?.length ? ` · ${last.created.length} folder baru dibuat` : ''}
           </p>
           {last.replaced.length > 0 && <p>Diperbarui: {last.replaced.join(', ')}</p>}
           {last.pending.length > 0 && (

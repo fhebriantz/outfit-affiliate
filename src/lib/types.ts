@@ -61,7 +61,7 @@ export interface PostingImage {
   created_at: string
   /** my_number produk di foto ini (foto produk yang dikelola sinkron Drive). */
   item_number?: number | null
-  /** File sumber di Drive Generate/<kode item>; null = foto manual/lama. */
+  /** File sumber di Drive "Foto Produk/<kode item>"; null = foto manual/lama. */
   drive_file_id?: string | null
 }
 

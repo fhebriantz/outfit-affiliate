@@ -1,5 +1,5 @@
-// Foto produk dari Google Drive: foto di folder Drive Generate/<kode item> (mis. "Generate/B 130")
-// menggantikan foto lama produk itu di semua postingan yang memakainya.
+// Foto produk dari Google Drive: foto di folder Drive "Foto Produk/<kode item>" (mis. "Foto Produk/B 130")
+// masuk ke semua postingan yang memakai produk itu, menggantikan foto lama produk tsb.
 // Dikerjakan Edge Function product-photos (cron tiap jam, atau tombol di Pengaturan).
 import { supabase } from './supabase'
 import { scheduleBackup } from './backup'
@@ -10,6 +10,8 @@ export interface ProductPhotoSync {
   unchanged: number
   empty: number
   pending: string[]
+  created?: string[]
+  missing_folders?: number
   errors: string[]
   skipped?: string
 }
