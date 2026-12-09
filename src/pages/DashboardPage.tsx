@@ -19,7 +19,7 @@ import {
 import { imagePublicUrl, listAllImages } from '../lib/images'
 import { duplicateToAccount, otherAccounts } from '../lib/crossAccount'
 import { DEFAULT_TITLE } from '../lib/types'
-import type { Account } from '../lib/accounts'
+import { ACCOUNTS, accountOf, type Account } from '../lib/accounts'
 import type { Item, Posting, PostingImage, PostingStatus } from '../lib/types'
 import {
   computePostingStage,
@@ -43,6 +43,14 @@ const STATUS_LABEL: Record<string, string> = {
   posted: 'Sudah posting',
 }
 
+function stored(key: string, fallback: string): string {
+  try {
+    return localStorage.getItem('dash.' + key) || fallback
+  } catch {
+    return fallback
+  }
+}
+
 export default function DashboardPage() {
   const { user } = useAuth()
   const { toast } = useToast()
@@ -50,8 +58,10 @@ export default function DashboardPage() {
   const [postings, setPostings] = useState<Posting[]>([])
   const [itemsByPosting, setItemsByPosting] = useState<Record<string, Item[]>>({})
   const [imagesByPosting, setImagesByPosting] = useState<Record<string, PostingImage[]>>({})
-  const [filter, setFilter] = useState<StageFilter>('all')
+  const [filter, setFilter] = useState<StageFilter>(() => stored('filter', 'all') as StageFilter)
   const [query, setQuery] = useState('')
+  const [accountFilter, setAccountFilter] = useState<'all' | Account>(() => stored('account', 'all') as 'all' | Account)
+  const [statusFilter, setStatusFilter] = useState<'all' | PostingStatus>(() => stored('status', 'all') as 'all' | PostingStatus)
   const [limit, setLimit] = useState(30)
   const [showArchived, setShowArchived] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -97,8 +107,19 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Ingat pilihan filter di perangkat ini.
+  useEffect(() => {
+    try {
+      localStorage.setItem('dash.filter', filter)
+      localStorage.setItem('dash.account', accountFilter)
+      localStorage.setItem('dash.status', statusFilter)
+    } catch {
+      /* abaikan */
+    }
+  }, [filter, accountFilter, statusFilter])
+
   // Reset jumlah yang ditampilkan saat filter/pencarian berubah.
-  useEffect(() => setLimit(30), [filter, query])
+  useEffect(() => setLimit(30), [filter, query, accountFilter, statusFilter])
 
   async function handleCreate() {
     if (!user) return
@@ -244,9 +265,12 @@ export default function DashboardPage() {
     const q = query.trim().toLowerCase()
     return cards.filter((c) => {
       if (!matchStageFilter(c.stage, filter)) return false
+      if (accountFilter !== 'all' && accountOf(c.p) !== accountFilter) return false
+      if (statusFilter !== 'all' && c.p.status !== statusFilter) return false
       if (!q) return true
       const haystack = [
         c.p.label,
+        accountOf(c.p),
         c.p.tanggal,
         formatTanggalIndo(c.p.tanggal),
         c.p.ref_nama,
@@ -263,7 +287,7 @@ export default function DashboardPage() {
         .toLowerCase()
       return haystack.includes(q)
     })
-  }, [cards, filter, query])
+  }, [cards, filter, query, accountFilter, statusFilter])
 
   const counts = useMemo(
     () => ({
@@ -383,6 +407,32 @@ export default function DashboardPage() {
         />
       </div>
 
+      {/* Filter akun & status */}
+      <div className="mb-3 flex flex-wrap gap-2">
+        <select
+          value={accountFilter}
+          onChange={(e) => setAccountFilter(e.target.value as 'all' | Account)}
+          className="input w-auto"
+        >
+          <option value="all">Semua akun</option>
+          {ACCOUNTS.map((a) => (
+            <option key={a} value={a}>
+              {a} ({cards.filter((c) => accountOf(c.p) === a).length})
+            </option>
+          ))}
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as 'all' | PostingStatus)}
+          className="input w-auto"
+        >
+          <option value="all">Semua status</option>
+          <option value="draft">Draft</option>
+          <option value="generated">Generate</option>
+          <option value="posted">Posted</option>
+        </select>
+      </div>
+
       {/* Filter tahap: dropdown di HP, chip di layar lebar */}
       <select
         value={filter}
@@ -448,6 +498,9 @@ export default function DashboardPage() {
                         {p.label || formatTanggalIndo(p.tanggal)}
                       </span>
                       <SyncBadge synced={synced} />
+                      <span className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700">
+                        {accountOf(p)}
+                      </span>
                       {(p.video_count ?? 0) > 0 && (
                         <span
                           className="shrink-0 rounded-full bg-purple-100 px-2 py-0.5 text-xs font-semibold text-purple-700"
