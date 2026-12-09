@@ -280,12 +280,19 @@ interface DriveFile {
   mime: string
 }
 
-/** Pilih file postingan: carousel = <label>-<n>-<nama>.jpg urut n; video = <label>-video*.mp4 terbaru. */
+/**
+ * Pilih file postingan: carousel = <label>-<n>-<nama>.jpg urut n;
+ * video = <label>-video.mp4 (tanpa nomor), kalau tidak ada pakai <label>-video-N.mp4 dengan N terkecil.
+ */
 function pickFiles(label: string, files: DriveFile[], video: boolean): DriveFile[] {
   const esc = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   if (video) {
-    const re = new RegExp(`^${esc}-video.*\\.(mp4|mov|m4v)$`, 'i')
-    const v = files.filter((f) => re.test(f.name))
+    const re = new RegExp(`^${esc}-video(?:-(\\d+))?\\.(mp4|mov|m4v)$`, 'i')
+    const rank = (name: string) => {
+      const m = name.match(re)
+      return m ? (m[1] ? Number(m[1]) : 0) : Infinity
+    }
+    const v = files.filter((f) => re.test(f.name)).sort((a, b) => rank(a.name) - rank(b.name))
     const any = v.length ? v : files.filter((f) => /\.(mp4|mov|m4v)$/i.test(f.name) && !/-v\d+-/i.test(f.name))
     return any.slice(0, 1)
   }

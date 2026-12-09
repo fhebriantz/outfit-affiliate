@@ -47,6 +47,8 @@ export interface Posting {
   buffer_sent_at?: string | null
   buffer_posts?: BufferSentPost[] | null
   buffer_error?: string | null
+  /** Jumlah video final di Drive Generate/<label> (<label>-video.mp4, -1, ...). null/0 = belum ada. */
+  video_count?: number | null
   status: PostingStatus
   archived_at: string | null
   created_at: string

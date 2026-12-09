@@ -108,3 +108,106 @@ export async function fetchGenerateImage(bridge: DriveBridge, label: string): Pr
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
   return new Blob([bytes], { type: json.mime || 'image/jpeg' })
 }
+
+// ---------- Video final ----------
+
+/** 8 MB per potongan (kelipatan 256 KB, syarat upload resumable Drive). */
+const VIDEO_CHUNK = 8 * 1024 * 1024
+
+export interface DriveVideo {
+  id: string
+  name: string
+  size: number
+  url: string
+}
+
+async function bridgeCall<T>(bridge: DriveBridge, body: Record<string, unknown>): Promise<T> {
+  const r = await fetch(bridge.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ token: bridge.token, ...body }),
+    redirect: 'follow',
+  })
+  const text = await r.text()
+  let json: { ok?: boolean; error?: string } & Record<string, unknown>
+  try {
+    json = JSON.parse(text)
+  } catch {
+    throw new Error('Jawaban Drive tidak dikenali (cek URL Apps Script di Pengaturan)')
+  }
+  if (!json.ok) {
+    const err = json.error ?? 'tidak diketahui'
+    // Apps Script lama tidak mengenal action video_* -> jatuh ke jalur upload biasa & menolak.
+    if (/files kosong/.test(err)) throw new Error('Perbarui Code.gs di Apps Script (butuh fitur upload video)')
+    throw new Error(`Drive: ${err}`)
+  }
+  return json as T
+}
+
+function videoExt(file: File): string {
+  const m = file.name.toLowerCase().match(/\.(mp4|mov|m4v)$/)
+  if (m) return m[1]
+  if (file.type === 'video/quicktime') return 'mov'
+  return 'mp4'
+}
+
+/**
+ * Upload video final ke Drive Generate/<label>. Nama dibuat otomatis oleh Code.gs:
+ * <label>-video.mp4, lalu <label>-video-1.mp4, -2, dst kalau sudah ada video lain.
+ * Dikirim per potongan 8 MB lewat Apps Script, jadi video besar pun aman.
+ */
+export async function uploadVideoToDrive(
+  bridge: DriveBridge,
+  label: string,
+  file: File,
+  onProgress?: (fraction: number) => void,
+): Promise<{ name: string; url: string; count: number; folderUrl: string }> {
+  const start = await bridgeCall<{ upload_url: string; name: string; folderUrl: string }>(bridge, {
+    action: 'video_start',
+    label,
+    size: file.size,
+    mime: file.type || 'video/mp4',
+    ext: videoExt(file),
+  })
+  let offset = 0
+  onProgress?.(0)
+  for (;;) {
+    const piece = file.slice(offset, Math.min(offset + VIDEO_CHUNK, file.size))
+    let res: { done: boolean; next?: number; name?: string; url?: string; count?: number; folderUrl?: string } | null = null
+    let lastErr: unknown = null
+    for (let attempt = 0; attempt < 3 && !res; attempt++) {
+      try {
+        res = await bridgeCall(bridge, {
+          action: 'video_chunk',
+          upload_url: start.upload_url,
+          start: offset,
+          total: file.size,
+          data: await blobToBase64(piece),
+        })
+      } catch (e) {
+        lastErr = e
+      }
+    }
+    if (!res) throw lastErr instanceof Error ? lastErr : new Error('Upload video gagal')
+    if (res.done) {
+      onProgress?.(1)
+      return {
+        name: res.name ?? start.name,
+        url: res.url ?? '',
+        count: res.count ?? 1,
+        folderUrl: res.folderUrl ?? start.folderUrl,
+      }
+    }
+    // Lanjut dari byte yang benar-benar sudah diterima Drive.
+    offset = typeof res.next === 'number' && res.next > 0 ? res.next : offset + piece.size
+    onProgress?.(offset / file.size)
+  }
+}
+
+/** Daftar video di Drive Generate/<label> (video utama dulu). */
+export async function listDriveVideos(
+  bridge: DriveBridge,
+  label: string,
+): Promise<{ folderUrl: string; files: DriveVideo[] }> {
+  return bridgeCall(bridge, { action: 'video_list', label })
+}

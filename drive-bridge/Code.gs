@@ -17,6 +17,11 @@
  *   { token, action:"product_index" } -> semua folder produk di "Foto Produk" + isinya, dalam 1 panggilan.
  *   { token, action:"product_ensure", folders:[{name, text}] } -> buat folder produk yang belum ada (+ link-shopee.txt).
  *   { token, action:"product_migrate" } -> pindahkan folder kode item (mis. "B 130") dari Generate ke "Foto Produk".
+ *   { token, action:"video_start", label, size, mime, ext } -> siapkan upload video ke Generate/<label>, nama otomatis
+ *   <label>-video.mp4 (kalau sudah ada: <label>-video-1.mp4, -2, dst). Jawab { upload_url, name, folderUrl }.
+ *   { token, action:"video_chunk", upload_url, start, total, data(base64) } -> kirim 1 potongan video (maks ~10 MB)
+ *   ke Drive. Jawab { done:false, next } atau { done:true, id, name, url, count, folderUrl }.
+ *   { token, action:"video_list", label } -> daftar video di Generate/<label> (video utama dulu) + folderUrl.
  *   File yang sama ditimpa (setContent), jadi id/link tetap dan Drive menyimpan riwayat versinya.
  * Response: { ok, folderId, folderUrl, files: [{ name, id, url }] }
  */
@@ -41,6 +46,9 @@ function doPost(e) {
     if (body.action === 'product_index') return out(productIndex());
     if (body.action === 'product_ensure') return out(productEnsure(body));
     if (body.action === 'product_migrate') return out(productMigrate());
+    if (body.action === 'video_start') return out(videoStart(body));
+    if (body.action === 'video_chunk') return out(videoChunk(body));
+    if (body.action === 'video_list') return out(videoList(body));
     const label = String(body.label || '').trim();
     if (!/^[A-Za-z0-9 _-]{1,40}$/.test(label)) return out({ ok: false, error: 'label tidak valid' });
     const files = Array.isArray(body.files) ? body.files.slice(0, 10) : [];
@@ -262,6 +270,111 @@ function productMigrate() {
     merged.push(name);
   }
   return { ok: true, moved: moved, merged: merged };
+}
+
+// ---------- Video final (upload bertahap lewat Drive API resumable) ----------
+// Video bisa puluhan MB, jadi dikirim per potongan; Apps Script meneruskan tiap potongan ke sesi
+// upload Drive (https://developers.google.com/drive/api/guides/manage-uploads#resumable).
+const VIDEO_MAX_BYTES = 500 * 1024 * 1024;
+const UPLOAD_URL_RE = /^https:\/\/www\.googleapis\.com\/upload\/drive\/v3\/files\?/;
+
+function validLabel(body) {
+  const label = String(body.label || '').trim();
+  if (!/^[A-Za-z0-9 _-]{1,40}$/.test(label)) throw new Error('label tidak valid');
+  return label;
+}
+function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+// Video di folder: <label>-video.<ext> (urutan 0) lalu <label>-video-1, -2, ... (urut nomor).
+function videosIn(folder, label) {
+  const re = new RegExp('^' + escRe(label) + '-video(?:-(\\d+))?\\.(mp4|mov|m4v)$', 'i');
+  const list = [];
+  const fi = folder.getFiles();
+  while (fi.hasNext()) {
+    const f = fi.next();
+    if (f.isTrashed()) continue;
+    const m = f.getName().match(re);
+    if (m) list.push({ id: f.getId(), name: f.getName(), size: f.getSize(), url: f.getUrl(), n: m[1] ? Number(m[1]) : 0 });
+  }
+  return list.sort(function (a, b) { return a.n - b.n; });
+}
+
+function generateFolder(label, create) {
+  const parent = DriveApp.getFolderById(GENERATE_FOLDER_ID);
+  const it = parent.getFoldersByName(label);
+  if (it.hasNext()) return it.next();
+  return create ? parent.createFolder(label) : null;
+}
+
+function videoStart(body) {
+  const label = validLabel(body);
+  const size = Number(body.size);
+  if (!(size > 0) || size > VIDEO_MAX_BYTES) return { ok: false, error: 'ukuran video tidak valid (maks 500 MB)' };
+  const ext = /^(mp4|mov|m4v)$/i.test(String(body.ext || '')) ? String(body.ext).toLowerCase() : 'mp4';
+  const mime = /^video\/[a-z0-9.+-]+$/i.test(String(body.mime || '')) ? String(body.mime) : 'video/mp4';
+  const folder = generateFolder(label, true);
+  const vids = videosIn(folder, label);
+  const next = vids.length ? Math.max.apply(null, vids.map(function (v) { return v.n; })) + 1 : 0;
+  const name = label + '-video' + (next ? '-' + next : '') + '.' + ext;
+  const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name', {
+    method: 'post',
+    contentType: 'application/json; charset=UTF-8',
+    headers: {
+      Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
+      'X-Upload-Content-Type': mime,
+      'X-Upload-Content-Length': String(size),
+    },
+    payload: JSON.stringify({ name: name, parents: [folder.getId()], mimeType: mime }),
+    muteHttpExceptions: true,
+  });
+  if (r.getResponseCode() !== 200) return { ok: false, error: 'Drive menolak upload: HTTP ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200) };
+  const h = r.getHeaders();
+  let loc = '';
+  Object.keys(h).forEach(function (k) { if (k.toLowerCase() === 'location') loc = String(h[k]); });
+  if (!loc) return { ok: false, error: 'Drive tidak memberi alamat upload' };
+  return { ok: true, name: name, upload_url: loc, folderId: folder.getId(), folderUrl: folder.getUrl() };
+}
+
+function videoChunk(body) {
+  const url = String(body.upload_url || '');
+  if (!UPLOAD_URL_RE.test(url)) return { ok: false, error: 'upload_url tidak valid' };
+  const start = Number(body.start);
+  const total = Number(body.total);
+  const bytes = Utilities.base64Decode(String(body.data || ''));
+  if (!(start >= 0) || !(total > 0) || !bytes.length || start + bytes.length > total) return { ok: false, error: 'potongan video tidak valid' };
+  const end = start + bytes.length - 1;
+  const r = UrlFetchApp.fetch(url, {
+    method: 'put',
+    contentType: 'application/octet-stream',
+    headers: { 'Content-Range': 'bytes ' + start + '-' + end + '/' + total },
+    payload: bytes,
+    muteHttpExceptions: true,
+  });
+  const code = r.getResponseCode();
+  if (code === 308) {
+    // Drive memberi tahu sampai byte mana yang sudah diterima (header Range: bytes=0-N).
+    let range = '';
+    const h = r.getHeaders();
+    Object.keys(h).forEach(function (k) { if (k.toLowerCase() === 'range') range = String(h[k]); });
+    const m = range.match(/-(\d+)$/);
+    return { ok: true, done: false, next: m ? Number(m[1]) + 1 : 0 };
+  }
+  if (code !== 200 && code !== 201) return { ok: false, error: 'Drive menolak potongan: HTTP ' + code + ' ' + r.getContentText().slice(0, 200) };
+  const info = JSON.parse(r.getContentText());
+  const file = DriveApp.getFileById(info.id);
+  const folder = file.getParents().next();
+  const label = folder.getName();
+  return {
+    ok: true, done: true, id: info.id, name: file.getName(), url: file.getUrl(),
+    count: videosIn(folder, label).length, folderUrl: folder.getUrl(),
+  };
+}
+
+function videoList(body) {
+  const label = validLabel(body);
+  const folder = generateFolder(label, false);
+  if (!folder) return { ok: true, folderUrl: '', files: [] };
+  return { ok: true, folderUrl: folder.getUrl(), files: videosIn(folder, label) };
 }
 
 function out(obj) {

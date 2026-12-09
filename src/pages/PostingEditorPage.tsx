@@ -45,6 +45,8 @@ import ImageGallery from '../components/ImageGallery'
 import BaseImagesPanel from '../components/BaseImagesPanel'
 import StageBadges from '../components/StageBadges'
 import BufferPanel from '../components/BufferPanel'
+import VideoDriveCard from '../components/VideoDriveCard'
+import type { DriveBridge } from '../lib/drive'
 
 export default function PostingEditorPage() {
   const { id } = useParams<{ id: string }>()
@@ -69,6 +71,7 @@ export default function PostingEditorPage() {
   const [showAllSource, setShowAllSource] = useState(false)
   const [dup, setDup] = useState<{ itemId: string; existing: Item } | null>(null)
   const [creatingPosting, setCreatingPosting] = useState(false)
+  const [bridge, setBridge] = useState<DriveBridge | null>(null)
   const [postingNav, setPostingNav] = useState<{ prev: Posting | null; next: Posting | null }>({
     prev: null,
     next: null,
@@ -89,6 +92,11 @@ export default function PostingEditorPage() {
       setItems(its)
       setPresets(settings.kategori_presets)
       setDefaultHashtags(settings.default_hashtags)
+      setBridge(
+        settings.drive_bridge_url && settings.drive_bridge_token
+          ? { url: settings.drive_bridge_url, token: settings.drive_bridge_token }
+          : null,
+      )
       setAllItems(all)
       setPostingLabels(
         Object.fromEntries(posts.map((x) => [x.id, x.label || formatTanggalIndo(x.tanggal)])),
@@ -710,6 +718,8 @@ export default function PostingEditorPage() {
             : `Belum ada link folder. Tombol “Buka Drive” membuka My Drive dan menyalin nama folder (${posting.label || formatTanggalIndo(posting.tanggal)}) ke clipboard.`}
         </p>
       </section>
+
+      <VideoDriveCard posting={posting} bridge={bridge} onSave={savePosting} />
 
       {/* Bulk link sumber */}
       <section className="card space-y-2">
