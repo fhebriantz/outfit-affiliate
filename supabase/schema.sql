@@ -70,6 +70,7 @@ alter table public.settings add column if not exists drive_bridge_url text;   --
 alter table public.settings add column if not exists drive_bridge_token text; -- token Code.gs
 alter table public.postings add column if not exists batch_id uuid;    -- postingan yang dibuat bersama (Tambah batch)
 alter table public.postings add column if not exists wizard_step int;  -- langkah terakhir Mode langkah
+alter table public.postings add column if not exists hook text;      -- judul sampul carousel ('|' = ganti baris)
 -- Antrian Buffer (Edge Function buffer-queue)
 alter table public.postings add column if not exists buffer_status text;      -- null | siap | antri | terkirim | gagal
 alter table public.postings add column if not exists buffer_media text;       -- carousel | video
