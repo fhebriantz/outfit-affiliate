@@ -18,6 +18,8 @@ Dibuat dengan **React + Vite + TypeScript + Tailwind**, data di **Supabase** (gr
 - [Cara penggunaan](#cara-penggunaan)
 - [Halaman Collage / Slide](#halaman-collage--slide)
 - [Konsep penting](#konsep-penting)
+- [Google Drive: struktur & perlakuan](#google-drive-struktur--perlakuan)
+- [Otomasi terjadwal (cron)](#otomasi-terjadwal-cron)
 - [Backup & keamanan](#backup--keamanan)
 - [Keep-alive Supabase](#keep-alive-supabase)
 - [Pindah ke proyek Supabase baru](#pindah-ke-proyek-supabase-baru)
@@ -124,18 +126,54 @@ Daftar di [supabase.com](https://supabase.com) → **New project** (region terde
 ### 2. Jalankan schema database
 **SQL Editor → New query** → paste seluruh [`supabase/schema.sql`](supabase/schema.sql) → **Run**. Membuat tabel `postings`, `items`, `images`, `settings`, semua RLS, bucket Storage `screenshots`, fungsi atomik `reserve_item_numbers`, serta `export_backup` / `restore_backup` (backup Drive). Aman dijalankan ulang (idempotent) — jalankan ulang kapan pun schema berubah.
 
-### 2b. Edge Function & extension (untuk otomasi)
-- Deploy [`supabase/functions/import-image`](supabase/functions/import-image/index.ts) dengan **Verify JWT mati**, lalu buat secret `IMPORT_TOKEN` (string acak). Dipakai `/api/carousel` dan otomasi Claude untuk memasukkan gambar ke postingan.
-- Aktifkan extension **`pg_net`** (Database → Extensions).
-- Deploy [`supabase/functions/product-photos`](supabase/functions/product-photos/index.ts) (Verify JWT mati) lalu jadwalkan pg_cron tiap jam (`37 * * * *`, body `{action:"sync", token: app_secrets.buffer_cron_token}`, pola sama dengan `buffer-queue-fill`). Tiap produk punya folder Drive `Foto Produk/<kode item>` (dibuat otomatis); foto di folder itu masuk ke semua postingan yang memakai produk tsb dan menggantikan foto bertanda (`images.item_number`). Tombol manual: **Pengaturan → Foto produk dari Google Drive**. Butuh `Code.gs` versi dengan action `product_index`/`product_ensure`.
+### 2b. Edge Function, secret & extension
+1. Aktifkan extension **`pg_net`** dan **`pg_cron`** (Database → Extensions).
+2. Deploy ketiga Edge Function di [`supabase/functions/`](supabase/functions/), semuanya dengan **Verify JWT mati** (JWT user dicek di dalam fungsi):
+   | Fungsi | Guna |
+   |---|---|
+   | `import-image` | Memasukkan gambar ke postingan (dipakai `/api/carousel` & otomasi Claude). |
+   | `buffer-queue` | Antrian posting ke Buffer + sinkron jadwal/status dari Buffer. |
+   | `product-photos` | Sinkron foto produk dari Drive `Foto Produk/<kode item>` ke postingan. |
+3. Buat secret **`IMPORT_TOKEN`** (string acak, mis. 32 huruf hex) di Edge Functions → Secrets. Simpan di tempat aman, jangan di-commit.
+4. Jadwalkan cron (SQL Editor, ganti `<PROJECT_REF>`). `buffer_cron_token` dibuat otomatis oleh `schema.sql` di tabel `app_secrets`:
+   ```sql
+   select cron.schedule('buffer-queue-fill', '7 * * * *', $$
+     select net.http_post(
+       url := 'https://<PROJECT_REF>.supabase.co/functions/v1/buffer-queue',
+       body := jsonb_build_object('action', 'fill', 'token',
+                 (select value from public.app_secrets where name = 'buffer_cron_token')),
+       headers := '{"Content-Type":"application/json"}'::jsonb,
+       timeout_milliseconds := 150000)
+   $$);
+   select cron.schedule('product-photos-sync', '37 * * * *', $$
+     select net.http_post(
+       url := 'https://<PROJECT_REF>.supabase.co/functions/v1/product-photos',
+       body := jsonb_build_object('action', 'sync', 'token',
+                 (select value from public.app_secrets where name = 'buffer_cron_token')),
+       headers := '{"Content-Type":"application/json"}'::jsonb,
+       timeout_milliseconds := 150000)
+   $$);
+   ```
+   Detail tiap cron: [Otomasi terjadwal](#otomasi-terjadwal-cron).
 
 ### 2c. Jembatan Google Drive
-Buat proyek Apps Script, paste [`drive-bridge/Code.gs`](drive-bridge/Code.gs), isi `TOKEN` sendiri (jangan di-commit), **Deploy → Web app** (Execute as: Me, Access: Anyone). Isi URL + token di app → **Pengaturan → Simpan otomatis ke Google Drive**.
+1. Buat proyek di [script.google.com](https://script.google.com) dengan **akun Google pemilik folder Drive**, paste [`drive-bridge/Code.gs`](drive-bridge/Code.gs).
+2. Isi bagian atas `Code.gs` (jangan di-commit):
+   - `TOKEN` — string acak rahasia milikmu.
+   - `GENERATE_FOLDER_ID` — ID folder **`Generate`** milikmu (bagian akhir URL folder Drive).
+   - `GENERATES_SHARED_ID` — ID folder **`Generates`** milikmu.
+   - Folder `ziyafits-backup-db` dan `Foto Produk` dibuat otomatis di My Drive, tidak perlu ID.
+3. **Deploy → New deployment → Web app** (Execute as: **Me**, Who has access: **Anyone**). Izinkan akses Drive.
+4. Di app → **Pengaturan → Simpan otomatis ke Google Drive**: isi URL web app (`https://script.google.com/macros/s/.../exec`) + `TOKEN`, tekan **Simpan**.
+
+**Update `Code.gs` (versi baru dari repo):** ganti isinya tapi pertahankan `TOKEN` + kedua ID folder milikmu, lalu **Deploy → Manage deployments → ✏️ → Version: New version → Deploy**. Jangan "New deployment" (URL berubah, app harus diisi ulang). Semua file Drive milik akun yang men-deploy (Execute as: Me) — akun Google lain tidak bisa membuka linknya kecuali folder dibagikan.
 
 ### 3. Konfigurasi Auth
 **Authentication → Sign In / Providers → Email**:
 - Matikan **Confirm email** (biar bisa langsung login).
-- (Setelah akunmu jadi) matikan **Allow new users to sign up**.
+- (Setelah akunmu jadi) matikan **Allow new users to sign up**. `VITE_ALLOW_SIGNUP=false` hanya menyembunyikan menu; yang benar-benar mengunci adalah setting Supabase ini.
+
+**Authentication → URL Configuration**: Site URL = URL produksi (mis. `https://outfit-affiliate.vercel.app`), tambahkan `http://localhost:5173/**` di Redirect URLs untuk dev.
 
 ### 4. Ambil kredensial API
 **Project Settings → API** → catat **Project URL** & **anon/publishable key**.
@@ -242,11 +280,58 @@ Untuk membuat gambar carousel siap-posting.
 - **Kode katalog** — tampilan/`input` pakai kode `A 100`; internal tetap integer (`my_number`). Counter **monotonic & atomik** (RPC `reserve_item_numbers`) → tidak pernah kembar walau item dihapus/diarsip.
 - **Reuse produk** — identitas = `{shop}/{item}` link sumber. Produk sama pakai kode + affiliate + kategori yang sama, dan tidak ikut di "copy link sumber".
 - **Edit menyebar** — ubah kode/link/kategori produk (di Produk atau di postingan) berlaku ke semua item dengan produk sama. `urutan` per-postingan tidak ikut.
+- **Format kode katalog** — `my_number` 1 = `A 100` … 900 = `A 999`, 901 = `B 100` … 1800 = `B 999`, 1801 = `C 100`, dst (900 per huruf; `formatItemCode` / `parseItemCode` di `src/lib/format.ts`). Jangan pernah menulis kode statis; selalu hitung dari `my_number`. Edge Function `product-photos` memakai rumus yang sama untuk nama folder Drive.
+- **`items.ref_code` menimpa kode yang ditampilkan** — kalau terisi, app menampilkan isinya, bukan kode dari `my_number`. Item biasa/batch/impor membiarkannya **NULL**. Saat impor data dari luar, jangan isi `ref_code` dengan nomor katalog orang lain (simpan di keterangan foto/`ref_nama` saja).
+- **Postingan & label folder** — `postings.label` = nomor folder (`147`, `148`, …) dari counter `settings.last_folder`; dipakai sebagai nama folder hasil di Drive `Generate/<label>`.
+- **Foto bertanda produk** — `images.item_number` = `my_number` produk di foto itu (foto impor & foto dari Drive). Foto yang diunggah/ditempel manual di galeri tidak bertanda (`NULL`) dan tidak pernah disentuh sinkron Drive. `images.drive_file_id` = file sumber di Drive (`NULL` = bukan dari Drive).
+
+---
+
+## Google Drive: struktur & perlakuan
+Semua lewat jembatan Apps Script (`drive-bridge/Code.gs`); app & Edge Function tidak punya akses Drive langsung.
+
+| Folder Drive | Isi | Ditulis oleh | Dibaca oleh |
+|---|---|---|---|
+| `Generate/<label>` (mis. `Generate/147`) | Hasil jadi 1 postingan: `147-1-sampul.jpg`, `147-2-katalog.jpg`, video | App (langkah Sampul & katalog, Variasi, `/api/carousel`) — folder dibuat saat hasil pertama disimpan | Antrian Buffer (`post_files`) |
+| `Generates` (datar) | Foto try-on/upscale mentah `<label>.jpg` | App (langkah Sampul & katalog) | Halaman Variasi (`generates_get`) |
+| `Foto Produk/<kode item>` (mis. `Foto Produk/B 130`) | Foto polos produk + `link-shopee.txt` | **Kamu** (dari HP/PC); folder + txt dibuat otomatis oleh sinkron | `product-photos` |
+| `ziyafits-backup-db` | `ziyafits-db.json` (+ `ziyafits-db-sebelum-restore.json`) | Backup otomatis app (±15 dtk setelah perubahan) / tombol Sync | Restore dari Drive |
+
+### Kalau sesuatu dihapus di Drive
+| Yang dihapus | Akibat di app |
+|---|---|
+| Folder/file `Generate/<label>` | Data app tidak berubah; "Kirim ke antrian" Buffer postingan itu gagal (slide tidak ditemukan). Post yang sudah di antrian Buffer aman. Slide bisa dibuat ulang dari app. |
+| 1 foto di `Foto Produk/<kode>` (masih ada foto lain) | Sinkron berikutnya membuang foto itu dari semua postingan yang memakai produk tsb. |
+| Semua foto di `Foto Produk/<kode>` / folder dihapus | Semua foto **dari Drive** produk itu dibuang dari postingan. Foto non-Drive (impor/manual) tetap. Folder dibuat ulang otomatis (kosong + `link-shopee.txt`). |
+| `link-shopee.txt` | Tidak berpengaruh (hanya catatan). |
+| `ziyafits-db.json` | Data app aman; backup berikutnya membuat file baru. Versi lama: Drive → Kelola versi / Sampah (30 hari). |
+
+### Sinkron foto produk (`product-photos`)
+Jalan tiap jam menit 37 (cron) atau **Pengaturan → Foto produk dari Google Drive → Sinkron foto produk sekarang** (±30–50 dtk). Alur: **ambil daftar dari Drive (1 panggilan `product_index`) → bandingkan → salin ke Storage Supabase → terapkan**; app selalu menampilkan dari Supabase, tidak membaca Drive langsung.
+- **Folder dibuat otomatis** untuk setiap `my_number` yang dipakai di `items` (maks 60 per run). Produk baru → folder muncul di sinkron berikutnya. Folder tidak pernah dihapus otomatis.
+- **Folder berisi foto** → foto masuk ke **semua postingan** yang memakai produk itu (file Storage per postingan, keterangan `<kode> (foto produk Drive)`), foto bertanda lama produk itu (mis. foto impor) dihapus.
+- **Folder belum pernah diisi** → tidak mengubah apa pun.
+- **Hapus foto Drive di galeri app** → hilang di postingan itu saja, lalu kembali di sinkron berikutnya selama file masih di Drive. Untuk membuang permanen, hapus dari folder Drive.
+- **Produk dihapus dari daftar item sebuah postingan** → foto bertanda produk itu di postingan tsb dibuang.
+- Format: JPG/PNG/WEBP (WEBP disimpan apa adanya). Idempoten (index unik `posting_id + drive_file_id`); batas waktu 110 dtk per run, sisanya lanjut di run berikutnya.
+
+**Tempel (Ctrl+V) vs folder Drive:** dua-duanya tampil di galeri yang sama. Tempel = per postingan, otomatis dikompres ke JPG, tidak bertanda. Folder Drive = per produk, menyebar ke semua postingan. Jangan isi produk yang sama di postingan yang sama lewat dua cara (foto dobel).
+
+---
+
+## Otomasi terjadwal (cron)
+| Jadwal | Job | Yang dikerjakan |
+|---|---|---|
+| Harian 06:00 UTC | Vercel Cron → `/api/keepalive` | Query kecil ke Supabase supaya free tier tidak auto-pause. |
+| Tiap jam menit **07** | pg_cron `buffer-queue-fill` → `buffer-queue` | Sinkron jadwal/status post dari Buffer (jadwal yang digeser di Buffer ikut tersimpan; semua post `sent`/hilang → postingan "Selesai di Buffer"), lalu kirim postingan "Siap posting" ke antrian Buffer sampai batas di Pengaturan. Butuh API key Buffer + channel aktif + jembatan Drive. |
+| Tiap jam menit **37** | pg_cron `product-photos-sync` → `product-photos` | Sinkron foto produk dari Drive `Foto Produk/<kode>` (lihat di atas). |
+
+Cek riwayat: `select * from cron.job_run_details order by start_time desc limit 10;` dan respons HTTP: `select created, status_code, content from net._http_response order by created desc limit 5;`.
 
 ---
 
 ## Backup & keamanan
-- **Backup otomatis ke Drive** (Pengaturan) — `ziyafits-db.json` di `My Drive/ziyafits-backup-db/`, diperbarui ±15 detik setelah tiap perubahan. Restore = atomik.
+- **Backup otomatis ke Drive** (Pengaturan) — `ziyafits-db.json` di `My Drive/ziyafits-backup-db/`, diperbarui ±15 detik setelah tiap perubahan. Restore = atomik. Backup **tidak** memuat rahasia (API key Buffer, token jembatan Drive) dan tidak memuat file foto (foto ada di Storage; foto produk juga bisa diambil ulang dari `Foto Produk/`).
 - **Export/Import JSON** manual — cadangan tambahan (gambar tidak ikut; tersimpan di Storage).
 - **Repo ini publik**: token (Edge Function, Apps Script) tidak pernah di-commit; isi lewat secret / Pengaturan.
 - **RLS** — tiap user hanya bisa baca/tulis datanya sendiri; anon key di browser itu normal.
@@ -291,15 +376,19 @@ Kalau proyek Supabase lama tidak bisa dibuka lagi, ikuti [`supabase/MIGRASI.md`]
 | Short link tidak ke-resolve di lokal | Pastikan `npm run dev` (middleware aktif); di produksi via Vercel `/api/resolve`. |
 | Dimensi foto 0×0 di rincian HP | Aktifkan **Metadata iPhone 13** (menulis tag dimensi EXIF). |
 | Supabase "project paused" / lambat setelah lama nganggur | Restore di dashboard Supabase. Pastikan cron **/api/keepalive** jalan (lihat [Keep-alive](#keep-alive-supabase)). |
+| "Apps Script belum versi terbaru" | `Code.gs` yang ter-deploy lama. Update dari repo lalu **Manage deployments → New version** (lihat [2c](#2c-jembatan-google-drive)). |
+| "Jembatan Drive belum diisi di Pengaturan" | Isi URL + token di **Pengaturan → Simpan otomatis ke Google Drive** dan tekan **Simpan**. |
+| Kode item tampil angka aneh (mis. `1383`) | `items.ref_code` terisi; kosongkan (NULL) supaya kode dihitung dari `my_number`. |
+| Foto Drive yang dihapus di app muncul lagi | Normal: file masih di `Foto Produk/<kode>`. Hapus dari folder Drive. |
 
 ---
 
 ## Struktur kode
 ```
 supabase/schema.sql      DDL + RLS + bucket Storage + RPC reserve_item_numbers, export_backup, restore_backup
-supabase/functions/      Edge Function import-image, buffer-queue, product-photos (token via secret IMPORT_TOKEN)
+supabase/functions/      Edge Function import-image, buffer-queue (antrian + sinkron Buffer), product-photos (foto produk dari Drive); token via secret IMPORT_TOKEN
 supabase/MIGRASI.md      Panduan pindah ke proyek Supabase baru
-drive-bridge/Code.gs     Apps Script: simpan hasil ke Drive + backup/restore DB (token placeholder)
+drive-bridge/Code.gs     Apps Script: simpan hasil ke Drive, backup/restore DB, file Buffer, folder Foto Produk (token placeholder)
 api/carousel.js          Serverless: render sampul + katalog (opsional simpan ke Drive)
 api/_carousel-layout.js  Tata letak carousel (dipakai server & browser)
 api/resolve.js           Serverless Vercel: resolve short link Shopee
@@ -316,6 +405,10 @@ src/lib/drive.ts         Kirim hasil ke Drive lewat Apps Script
 src/lib/carousel.ts      Render sampul & katalog di browser
 src/lib/prompts.ts       Prompt try-on, upscale, video (wizard)
 src/lib/batch.ts         Logika Mode batch
+src/lib/buffer.ts        Panggil Edge Function buffer-queue (kirim, isi antrian, sinkron, channel)
+src/lib/productPhotos.ts Panggil Edge Function product-photos
+src/components/BufferPanel.tsx        Panel jadwal Buffer per postingan (+ tombol Sinkron dari Buffer)
+src/components/ProductPhotosCard.tsx  Kartu Pengaturan: sinkron foto produk dari Drive
 public/base/             Gambar dasar Ziya + manifest.json (urutan Base N)
 src/context/             AuthContext + ToastContext
 src/pages/               LoginPage, DashboardPage, PostingEditorPage, ProductsPage,
