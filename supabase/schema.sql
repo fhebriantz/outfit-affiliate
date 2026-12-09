@@ -85,6 +85,8 @@ alter table public.postings add column if not exists buffer_ready_at timestamptz
 alter table public.postings add column if not exists buffer_sent_at timestamptz;
 alter table public.postings add column if not exists buffer_posts jsonb;      -- [{channel_id, service, post_id, due_at, notification}]
 alter table public.postings add column if not exists buffer_error text;
+-- Video final di Drive Generate/<label> (diisi saat upload video dari app). null/0 = belum ada.
+alter table public.postings add column if not exists video_count int;
 alter table public.settings add column if not exists buffer_api_key text;     -- API key Buffer (tidak ikut backup)
 alter table public.settings add column if not exists buffer_org_id text;
 alter table public.settings add column if not exists buffer_channels jsonb;   -- [{id, service, name, enabled, notification}]

@@ -39,6 +39,7 @@ import { toJpeg, uploadToDrive, type DriveBridge } from '../lib/drive'
 import CopyButton from '../components/CopyButton'
 import ImageGallery from '../components/ImageGallery'
 import BufferPanel from '../components/BufferPanel'
+import VideoDriveCard from '../components/VideoDriveCard'
 
 const STEPS = [
   'Produk',
@@ -952,7 +953,8 @@ export default function WizardPage() {
             <li>Buka Gemini, pilih buat video, upload foto hasil upscale.</li>
             <li>Copy salah satu prompt (sudah termasuk Negative), tempel, generate.</li>
             <li>
-              Simpan video ke Drive <strong>Generate/{label}</strong> dengan nama {label}-video.mp4.
+              Gabung/edit video di HP, lalu upload di langkah 8 (otomatis masuk Drive <strong>Generate/{label}</strong>{' '}
+              sebagai {label}-video.mp4).
             </li>
           </Steps>
           <label className="flex items-center gap-2 rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
@@ -970,6 +972,10 @@ export default function WizardPage() {
       )}
 
       {/* ---------- 8. Selesai ---------- */}
+      {step === 8 && posting && (
+        <VideoDriveCard title="8. Upload video final (opsional)" posting={posting} bridge={bridge} onSave={savePosting} />
+      )}
+
       {step === 8 && posting && (
         <BufferPanel
           title="8a. Jadwalkan lewat Buffer (otomatis)"

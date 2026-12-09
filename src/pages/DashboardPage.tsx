@@ -433,6 +433,14 @@ export default function DashboardPage() {
                         {p.label || formatTanggalIndo(p.tanggal)}
                       </span>
                       <SyncBadge synced={synced} />
+                      {(p.video_count ?? 0) > 0 && (
+                        <span
+                          className="shrink-0 rounded-full bg-purple-100 px-2 py-0.5 text-xs font-semibold text-purple-700"
+                          title={`${p.video_count} video di Drive Generate/${p.label ?? ''}`}
+                        >
+                          🎬 video
+                        </span>
+                      )}
                     </div>
                     <p className="mt-1 truncate text-sm text-gray-500">
                       {items.length} item · {STATUS_LABEL[p.status] ?? p.status}
