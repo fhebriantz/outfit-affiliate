@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useToast } from '../context/ToastContext'
+import { accountOf, usesDrive } from '../lib/accounts'
+import { listBufferMedia, uploadBufferVideo } from '../lib/bufferMedia'
 import { listDriveVideos, uploadVideoToDrive, type DriveBridge, type DriveVideo } from '../lib/drive'
 import type { Posting } from '../lib/types'
 
@@ -31,10 +33,37 @@ export default function VideoDriveCard({
   const [files, setFiles] = useState<DriveVideo[] | null>(null)
   const [checking, setChecking] = useState(false)
   const label = (posting.label ?? '').trim()
+  const account = accountOf(posting)
+  // Akun selain ziyafits: video langsung ke penyimpanan sementara Buffer, tanpa Drive.
+  const toBuffer = !usesDrive(account)
+  const [bufferFiles, setBufferFiles] = useState<string[] | null>(null)
   const count = posting.video_count ?? 0
   const folderUrl = /^https?:\/\//i.test((posting.drive_url ?? '').trim()) ? (posting.drive_url ?? '').trim() : ''
 
+  async function uploadToBuffer(list: FileList | null) {
+    if (!label || !list?.length) return
+    let count = 0
+    try {
+      for (const file of Array.from(list)) {
+        setProgress({ name: file.name, frac: 0 })
+        const r = await uploadBufferVideo(posting.user_id, label, file)
+        count = r.count
+        toast(`Siap dikirim ke Buffer (@${account}): ${r.name}`)
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal upload video', 'err')
+    } finally {
+      setProgress(null)
+      if (inputRef.current) inputRef.current.value = ''
+    }
+    if (count) {
+      await onSave({ video_count: count, buffer_media: 'video' })
+      setBufferFiles(null)
+    }
+  }
+
   async function upload(list: FileList | null) {
+    if (toBuffer) return uploadToBuffer(list)
     if (!bridge || !label || !list?.length) return
     let last: { count: number; folderUrl: string } | null = null
     try {
@@ -57,6 +86,17 @@ export default function VideoDriveCard({
   }
 
   async function check() {
+    if (toBuffer) {
+      setChecking(true)
+      try {
+        setBufferFiles(await listBufferMedia(posting.user_id, label))
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Gagal cek penyimpanan', 'err')
+      } finally {
+        setChecking(false)
+      }
+      return
+    }
     if (!bridge || !label) return
     setChecking(true)
     try {
@@ -87,7 +127,7 @@ export default function VideoDriveCard({
         </span>
       </div>
 
-      {!bridge ? (
+      {!toBuffer && !bridge ? (
         <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-700">
           Isi URL & token Apps Script di <Link to="/settings" className="underline">Pengaturan</Link> dulu supaya
           video bisa langsung masuk Drive.
@@ -96,11 +136,19 @@ export default function VideoDriveCard({
         <p className="text-sm text-gray-500">Postingan belum punya nomor.</p>
       ) : (
         <>
+          {toBuffer ? (
+            <p className="text-sm text-gray-600">
+              Upload video final (mp4, maks 50 MB). Disimpan sementara untuk dikirim ke Buffer akun{' '}
+              <strong>@{account}</strong> (tanpa Drive) dan dihapus otomatis setelah terkirim. Pilih konten{' '}
+              <strong>Video</strong> di panel Buffer di bawah.
+            </p>
+          ) : (
           <p className="text-sm text-gray-600">
             Upload video final (mp4). Otomatis masuk Drive <strong>Generate/{label}</strong> dengan nama{' '}
             <code>{label}-video.mp4</code>; video berikutnya jadi <code>{label}-video-1.mp4</code>,{' '}
             <code>-2</code>, dst. Buffer memakai <code>{label}-video.mp4</code> (atau nomor terkecil).
           </p>
+          )}
           <input
             ref={inputRef}
             type="file"
@@ -123,7 +171,7 @@ export default function VideoDriveCard({
               <button onClick={() => inputRef.current?.click()} className="btn-primary">
                 Upload video ke Drive
               </button>
-              {folderUrl && (
+              {!toBuffer && folderUrl && (
                 <a href={folderUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary">
                   Buka folder video ↗
                 </a>
@@ -132,6 +180,14 @@ export default function VideoDriveCard({
                 {checking ? 'Mengecek…' : 'Cek video di Drive'}
               </button>
             </div>
+          )}
+          {bufferFiles && (
+            <ul className="space-y-1 text-sm text-gray-700">
+              {bufferFiles.length === 0 && <li className="text-gray-500">Tidak ada file menunggu di penyimpanan.</li>}
+              {bufferFiles.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
           )}
           {files && (
             <ul className="space-y-1 text-sm text-gray-700">

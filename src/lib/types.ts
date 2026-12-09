@@ -20,6 +20,8 @@ export interface BufferChannelCfg {
   enabled: boolean
   /** true = mode notifikasi (Buffer mengingatkan, posting manual dari HP). */
   notification: boolean
+  /** Akun tujuan channel ini (ziyafits | dyafits | oyafits); kosong = ikut nama channel. */
+  account?: string | null
 }
 
 export interface Posting {
@@ -47,6 +49,8 @@ export interface Posting {
   buffer_sent_at?: string | null
   buffer_posts?: BufferSentPost[] | null
   buffer_error?: string | null
+  /** Akun TikTok tujuan: ziyafits | dyafits | oyafits. null = ziyafits. */
+  account?: string | null
   /** Jumlah video final di Drive Generate/<label> (<label>-video.mp4, -1, ...). null/0 = belum ada. */
   video_count?: number | null
   status: PostingStatus

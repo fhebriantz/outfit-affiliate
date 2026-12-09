@@ -51,6 +51,7 @@ interface ChannelCfg {
   name?: string
   enabled: boolean
   notification: boolean // true = mode notifikasi (posting manual dari HP)
+  account?: string | null // ziyafits | dyafits | oyafits; kosong = ikut nama channel
 }
 
 interface SettingsRow {
@@ -68,6 +69,7 @@ interface PostingRow {
   user_id: string
   label: string | null
   hook: string | null
+  account: string | null
   buffer_status: string | null
   buffer_media: string | null
   buffer_caption: string | null
@@ -84,6 +86,28 @@ interface SentPost {
   state?: string
   sent_at?: string | null
   synced_at?: string
+}
+
+// ---------- Akun & penyimpanan sementara ----------
+const ACCOUNTS = ['ziyafits', 'dyafits', 'oyafits']
+const DEFAULT_ACCOUNT = 'ziyafits'
+const MEDIA_BUCKET = 'buffer-media'
+const POSTING_COLS = 'id,user_id,label,hook,account,buffer_status,buffer_media,buffer_caption,buffer_posts'
+
+const postingAccount = (p: PostingRow) => {
+  const a = (p.account ?? '').trim().toLowerCase()
+  return ACCOUNTS.includes(a) ? a : DEFAULT_ACCOUNT
+}
+const channelAccount = (c: ChannelCfg) => {
+  const a = (c.account ?? '').trim().toLowerCase() || (c.name ?? '').trim().toLowerCase()
+  return ACCOUNTS.includes(a) ? a : null
+}
+
+/** File yang diupload di app (bucket buffer-media, folder <user_id>/<label>). */
+async function storedFiles(sb: SupabaseClient, userId: string, label: string): Promise<string[]> {
+  const { data, error } = await sb.storage.from(MEDIA_BUCKET).list(`${userId}/${label}`, { limit: 100 })
+  if (error) return []
+  return (data ?? []).map((f) => f.name).filter((n) => n && !n.startsWith('.'))
 }
 
 // ---------- Buffer API ----------
@@ -307,8 +331,10 @@ function pickFiles(label: string, files: DriveFile[], video: boolean): DriveFile
 async function sendPosting(sb: SupabaseClient, s: SettingsRow, p: PostingRow) {
   const key = s.buffer_api_key
   if (!key) throw new Error('API key Buffer belum diisi di Pengaturan')
-  const channels = (s.buffer_channels ?? []).filter((c) => c.enabled)
-  if (!channels.length) throw new Error('Belum ada channel Buffer yang aktif di Pengaturan')
+  const account = postingAccount(p)
+  // Hanya channel milik akun tujuan postingan ini.
+  const channels = (s.buffer_channels ?? []).filter((c) => c.enabled && channelAccount(c) === account)
+  if (!channels.length) throw new Error(`Belum ada channel Buffer aktif untuk akun @${account} (cek Pengaturan)`)
   const label = (p.label ?? '').trim()
   if (!label) throw new Error('Postingan belum punya nomor/label')
   const text = (p.buffer_caption ?? '').trim()
@@ -320,8 +346,20 @@ async function sendPosting(sb: SupabaseClient, s: SettingsRow, p: PostingRow) {
     return { posting: label, status: 'antri', sent: [], errors: [] }
   }
 
-  const list = await bridge(s, { action: 'post_files', label })
-  const picked = pickFiles(label, (list.files ?? []) as DriveFile[], video)
+  // 1) File yang diupload langsung di app (penyimpanan sementara); 2) Drive hanya untuk ziyafits.
+  const stored = await storedFiles(sb, s.user_id, label)
+  let picked = pickFiles(label, stored.map((n) => ({ id: n, name: n, mime: '' })), video)
+  const fromStorage = picked.length > 0
+  if (!fromStorage) {
+    if (account !== DEFAULT_ACCOUNT)
+      throw new Error(
+        video
+          ? `Video @${account} (${label}-video.mp4) belum diupload di app`
+          : `Sampul & katalog @${account} (${label}-1-sampul.jpg dst) belum diupload di app`,
+      )
+    const list = await bridge(s, { action: 'post_files', label })
+    picked = pickFiles(label, (list.files ?? []) as DriveFile[], video)
+  }
   if (!picked.length)
     throw new Error(
       video
@@ -337,8 +375,14 @@ async function sendPosting(sb: SupabaseClient, s: SettingsRow, p: PostingRow) {
 
   const assets: Asset[] = []
   for (const f of picked) {
-    const got = await bridge(s, { action: 'file_get', id: f.id })
-    assets.push(await uploadAsset(key, org, f.name, decodeBase64(String(got.data ?? ''))))
+    if (fromStorage) {
+      const { data: blob, error: de } = await sb.storage.from(MEDIA_BUCKET).download(`${s.user_id}/${label}/${f.name}`)
+      if (de || !blob) throw new Error(`Gagal mengambil ${f.name} dari penyimpanan: ${de?.message ?? 'kosong'}`)
+      assets.push(await uploadAsset(key, org, f.name, new Uint8Array(await blob.arrayBuffer())))
+    } else {
+      const got = await bridge(s, { action: 'file_get', id: f.id })
+      assets.push(await uploadAsset(key, org, f.name, decodeBase64(String(got.data ?? ''))))
+    }
   }
 
   const hook = (p.hook ?? '').replace(/\|/g, ' ').trim()
@@ -355,6 +399,10 @@ async function sendPosting(sb: SupabaseClient, s: SettingsRow, p: PostingRow) {
   }
   const allPosts = [...(p.buffer_posts ?? []), ...sent]
   const status = allPosts.length ? 'antri' : 'gagal'
+  // Sudah masuk ke semua channel tujuan: hapus file sementara. Kalau ada yang gagal, simpan untuk coba lagi.
+  if (fromStorage && sent.length > 0 && errors.length === 0) {
+    await sb.storage.from(MEDIA_BUCKET).remove(stored.map((n) => `${s.user_id}/${label}/${n}`))
+  }
   await sb
     .from('postings')
     .update({
@@ -376,7 +424,7 @@ async function fillFor(sb: SupabaseClient, s: SettingsRow) {
   const now = Date.now()
   const { data: queued } = await sb
     .from('postings')
-    .select('id,user_id,label,hook,buffer_status,buffer_media,buffer_caption,buffer_posts')
+    .select(POSTING_COLS)
     .eq('user_id', s.user_id)
     .in('buffer_status', ['antri', 'mengirim'])
   // Samakan jadwal & status dengan Buffer. Kalau Buffer tidak bisa dihubungi,
@@ -400,7 +448,7 @@ async function fillFor(sb: SupabaseClient, s: SettingsRow) {
   if (room <= 0) return { user: s.user_id, pending, results }
   const { data: ready } = await sb
     .from('postings')
-    .select('id,user_id,label,hook,buffer_status,buffer_media,buffer_caption,buffer_posts')
+    .select(POSTING_COLS)
     .eq('user_id', s.user_id)
     .eq('buffer_status', 'siap')
     .is('archived_at', null)
@@ -473,7 +521,7 @@ Deno.serve(async (req) => {
     if (action === 'send') {
       const { data: p, error: pe } = await sb
         .from('postings')
-        .select('id,user_id,label,hook,buffer_status,buffer_media,buffer_caption,buffer_posts')
+        .select(POSTING_COLS)
         .eq('id', String(body.posting_id ?? ''))
         .eq('user_id', u.user.id)
         .single()
@@ -501,7 +549,7 @@ Deno.serve(async (req) => {
       if (!settings.buffer_api_key) return json({ error: 'API key Buffer belum diisi di Pengaturan' }, 400)
       const { data: p, error: pe } = await sb
         .from('postings')
-        .select('id,user_id,label,hook,buffer_status,buffer_media,buffer_caption,buffer_posts')
+        .select(POSTING_COLS)
         .eq('id', String(body.posting_id ?? ''))
         .eq('user_id', u.user.id)
         .single()

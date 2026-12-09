@@ -40,6 +40,9 @@ import CopyButton from '../components/CopyButton'
 import ImageGallery from '../components/ImageGallery'
 import BufferPanel from '../components/BufferPanel'
 import VideoDriveCard from '../components/VideoDriveCard'
+import AccountSelect from '../components/AccountSelect'
+import { accountOf, baseAccount, DEFAULT_ACCOUNT, loadBaseAccounts, usesDrive, type Account, type BaseAccountMap } from '../lib/accounts'
+import { uploadBufferSlides } from '../lib/bufferMedia'
 
 const STEPS = [
   'Produk',
@@ -139,6 +142,12 @@ export default function WizardPage() {
   const [bridge, setBridge] = useState<DriveBridge | null>(null)
   const [driveSaving, setDriveSaving] = useState(false)
   const [driveDone, setDriveDone] = useState(false)
+  const [bufferSaving, setBufferSaving] = useState(false)
+  const [bufferDone, setBufferDone] = useState(false)
+  const [newAccount, setNewAccount] = useState<Account>(DEFAULT_ACCOUNT)
+  const [baseMap, setBaseMap] = useState<BaseAccountMap>({})
+  const [showAllBases, setShowAllBases] = useState(false)
+  const account = accountOf(posting)
 
   // Langkah 6
   const [affPaste, setAffPaste] = useState('')
@@ -195,6 +204,10 @@ export default function WizardPage() {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, user?.id])
+
+  useEffect(() => {
+    loadBaseAccounts().then(setBaseMap)
+  }, [])
 
   useEffect(() => {
     fetch('/base/manifest.json')
@@ -324,6 +337,7 @@ export default function WizardPage() {
           label: padFolderLabel(await reserveFolderNumber(user.id)),
           catatan: DEFAULT_TITLE,
           status: 'draft',
+          account: newAccount,
         })
       }
       const pool = [...allItems]
@@ -415,6 +429,21 @@ export default function WizardPage() {
       toast(e instanceof Error ? e.message : 'Gagal menyimpan ke Drive', 'err')
     } finally {
       setDriveSaving(false)
+    }
+  }
+
+  async function saveToBuffer() {
+    if (!user || !upscale || slides.length < 2 || !label) return
+    setBufferSaving(true)
+    try {
+      await uploadBufferSlides(user.id, label, slideFiles)
+      if (posting?.buffer_media !== 'carousel') await savePosting({ buffer_media: 'carousel' })
+      setBufferDone(true)
+      toast(`Sampul & katalog siap dikirim ke Buffer (@${account})`)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal menyimpan untuk Buffer', 'err')
+    } finally {
+      setBufferSaving(false)
     }
   }
 
@@ -527,6 +556,10 @@ export default function WizardPage() {
             Tempel link produk Shopee (link biasa / s.shopee boleh) dan pilih kategorinya. Nomor katalog
             dibuat otomatis; produk yang pernah dipakai otomatis memakai nomor lamanya.
           </p>
+          <AccountSelect
+            value={posting ? account : newAccount}
+            onChange={(a) => (posting ? savePosting({ account: a }) : setNewAccount(a))}
+          />
 
           {sortedItems.length > 0 && (
             <div className="rounded-lg bg-gray-50 p-3">
@@ -650,9 +683,18 @@ export default function WizardPage() {
           </Steps>
 
           <div>
-            <p className="label">Gambar dasar {baseIdx !== null ? `(Base ${baseIdx + 1} dipilih)` : ''}</p>
+            <p className="label">
+              Gambar dasar @{account} {baseIdx !== null ? `(Base ${baseIdx + 1} dipilih)` : ''}
+            </p>
+            <label className="mb-1 flex items-center gap-2 text-xs text-gray-600">
+              <input type="checkbox" checked={showAllBases} onChange={(e) => setShowAllBases(e.target.checked)} />
+              Tampilkan base semua akun
+            </label>
             <div className="grid max-h-80 grid-cols-4 gap-2 overflow-auto sm:grid-cols-6">
-              {bases.map((name, i) => (
+              {bases
+                .map((name, i) => ({ name, i }))
+                .filter(({ name }) => showAllBases || baseAccount(name, baseMap) === account)
+                .map(({ name, i }) => (
                 <button
                   key={name}
                   onClick={() => setBaseIdx(i)}
@@ -743,6 +785,7 @@ export default function WizardPage() {
                 setUpscale(e.target.files?.[0] ?? null)
                 setSlides([])
                 setDriveDone(false)
+                setBufferDone(false)
               }}
             />
             <p className="mt-1 text-xs text-gray-400">
@@ -804,6 +847,23 @@ export default function WizardPage() {
               <button onClick={shareSlides} className="btn-secondary w-full">
                 Simpan / bagikan 2 slide sekaligus
               </button>
+              {!usesDrive(account) && (
+                <div className="space-y-2 rounded-lg bg-sec-50 p-3 text-sm text-gray-700">
+                  <p className="font-semibold">Kirim ke Buffer @{account} (tanpa Drive)</p>
+                  <p className="text-xs text-gray-600">
+                    {label}-1-sampul.jpg dan {label}-2-katalog.jpg disimpan sementara, lalu dikirim ke channel
+                    @{account} lewat antrian Buffer di langkah 8. File dihapus otomatis setelah terkirim.
+                  </p>
+                  <button
+                    onClick={saveToBuffer}
+                    disabled={bufferSaving || bufferDone}
+                    className="btn-primary w-full"
+                  >
+                    {bufferSaving ? 'Mengupload…' : bufferDone ? '✓ Siap dikirim ke Buffer' : 'Simpan untuk Buffer'}
+                  </button>
+                </div>
+              )}
+              {usesDrive(account) && (
               <div className="space-y-2 rounded-lg bg-sec-50 p-3 text-sm text-gray-700">
                 <p className="font-semibold">Simpan ke Google Drive</p>
                 <ul className="list-disc space-y-0.5 pl-5">
@@ -832,6 +892,7 @@ export default function WizardPage() {
                   </p>
                 )}
               </div>
+              )}
             </>
           )}
           <div>

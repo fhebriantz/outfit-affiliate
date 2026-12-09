@@ -1,4 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import AccountSelect from './AccountSelect'
+import { accountOf, usesDrive } from '../lib/accounts'
+import { listBufferMedia, uploadBufferSlides } from '../lib/bufferMedia'
 import { useToast } from '../context/ToastContext'
 import { BUFFER_STATUS_LABEL, formatDue, postStateLabel, sendPostingToBuffer, syncPostingFromBuffer } from '../lib/buffer'
 import { getPosting } from '../lib/db'
@@ -30,6 +33,32 @@ export default function BufferPanel({
   const media = posting.buffer_media ?? 'carousel'
   const label = posting.label ?? '<label>'
   const editable = status === null || status === 'siap' || status === 'gagal'
+  const account = accountOf(posting)
+  const toBuffer = !usesDrive(account)
+  const slideInput = useRef<HTMLInputElement>(null)
+  const [uploading, setUploading] = useState(false)
+  const [waiting, setWaiting] = useState<string[] | null>(null)
+
+  /** Akun tanpa Drive: unggah sampul + katalog (urut pilihan) ke penyimpanan sementara. */
+  async function uploadSlides(list: FileList | null) {
+    if (!list?.length || !posting.label) return
+    setUploading(true)
+    try {
+      const kinds = ['sampul', 'katalog']
+      const files = Array.from(list).slice(0, 10).map((f, i) => {
+        const ext = /png$/i.test(f.type) ? 'png' : 'jpg'
+        return { name: `${posting.label}-${i + 1}-${kinds[i] ?? 'slide'}.${ext}`, blob: f as Blob }
+      })
+      await uploadBufferSlides(posting.user_id, posting.label, files)
+      setWaiting(await listBufferMedia(posting.user_id, posting.label))
+      toast(`${files.length} slide siap dikirim ke Buffer (@${account})`)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal upload slide', 'err')
+    } finally {
+      setUploading(false)
+      if (slideInput.current) slideInput.current.value = ''
+    }
+  }
 
   async function markReady() {
     await onSave({
@@ -85,6 +114,13 @@ export default function BufferPanel({
         )}
       </div>
 
+      <AccountSelect
+        value={account}
+        disabled={!editable}
+        onChange={(a) => onSave({ account: a })}
+        label="Akun tujuan (channel Buffer yang dipakai)"
+      />
+
       <div>
         <label className="label">Konten yang dikirim</label>
         <div className="flex flex-wrap gap-3 text-sm text-gray-700">
@@ -107,8 +143,36 @@ export default function BufferPanel({
             Video ({label}-video.mp4)
           </label>
         </div>
-        <p className="mt-1 text-xs text-gray-400">File diambil dari Drive Generate/{label}.</p>
+        <p className="mt-1 text-xs text-gray-400">
+          {toBuffer
+            ? `File diambil dari penyimpanan sementara (diupload di app), bukan Drive. Dihapus otomatis setelah terkirim ke Buffer @${account}.`
+            : `File diambil dari Drive Generate/${label}.`}
+        </p>
       </div>
+
+      {toBuffer && media === 'carousel' && editable && (
+        <div className="space-y-2 rounded-lg bg-gray-50 p-3">
+          <p className="text-sm font-medium text-gray-800">Upload sampul &amp; katalog untuk @{account}</p>
+          <p className="text-xs text-gray-500">
+            Pilih gambar urut: pertama = sampul, kedua = katalog. Dari wizard langkah 5 juga bisa langsung
+            "Simpan untuk Buffer".
+          </p>
+          <input
+            ref={slideInput}
+            type="file"
+            accept="image/jpeg,image/png"
+            multiple
+            className="hidden"
+            onChange={(e) => uploadSlides(e.target.files)}
+          />
+          <button onClick={() => slideInput.current?.click()} disabled={uploading} className="btn-secondary">
+            {uploading ? 'Mengupload…' : 'Pilih & upload gambar'}
+          </button>
+          {waiting && (
+            <p className="text-xs text-gray-600">Menunggu dikirim: {waiting.length ? waiting.join(', ') : '(kosong)'}</p>
+          )}
+        </div>
+      )}
 
       <div>
         <label className="label">Caption yang dikirim</label>

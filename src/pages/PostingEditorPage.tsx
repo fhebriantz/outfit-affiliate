@@ -45,6 +45,7 @@ import ImageGallery from '../components/ImageGallery'
 import BaseImagesPanel from '../components/BaseImagesPanel'
 import StageBadges from '../components/StageBadges'
 import BufferPanel from '../components/BufferPanel'
+import { accountOf } from '../lib/accounts'
 import VideoDriveCard from '../components/VideoDriveCard'
 import type { DriveBridge } from '../lib/drive'
 
@@ -672,7 +673,7 @@ export default function PostingEditorPage() {
       </section>
 
       {/* Gambar dasar untuk ganti outfit (RunningHub) */}
-      <BaseImagesPanel />
+      <BaseImagesPanel account={accountOf(posting)} />
 
       {/* Gambar screenshot referensi */}
       <section className="card space-y-3">
