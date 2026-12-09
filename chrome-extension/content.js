@@ -101,10 +101,10 @@
     if (!ids.length) grid.append(el('p', 'grid-column:1/-1;color:#999', 'Belum ada gambar terdeteksi. Tunggu halaman selesai dimuat.'))
     panel.append(grid)
 
-    const status = el('p', 'margin:10px 0 0;font-size:12px;color:#666')
+    const status = el('p', 'margin:8px 0 0;font-size:13px;color:#333;font-weight:500')
     const go = el(
       'button',
-      'margin-top:12px;width:100%;border:0;border-radius:8px;padding:10px;background:#ee4d2d;color:#fff;font-weight:600;cursor:pointer',
+      'width:100%;border:0;border-radius:8px;padding:10px;background:#ee4d2d;color:#fff;font-weight:600;cursor:pointer',
       'Unduh (0)',
     )
     go.disabled = true
@@ -127,7 +127,10 @@
       }
       go.disabled = false
     }
-    panel.append(go, status)
+    // Tombol Unduh + status menempel di bawah panel (tidak perlu scroll).
+    const foot = el('div', 'position:sticky;bottom:-14px;margin:12px -14px -14px;padding:12px 14px 14px;background:#fff;border-top:1px solid #eee;box-shadow:0 -6px 12px rgba(0,0,0,.06)')
+    foot.append(go, status)
+    panel.append(foot)
     document.body.append(panel)
   }
 
