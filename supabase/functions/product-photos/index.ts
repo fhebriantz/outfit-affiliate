@@ -11,9 +11,10 @@ import { decodeBase64 } from 'jsr:@std/encoding@1/base64'
 //      mendapat foto tsb (1 baris images per file, file Storage per postingan), lalu foto lama
 //      produk itu yang ditandai (images.item_number, mis. foto model Alesha) dihapus.
 //      Folder yang belum berisi foto dilewati, jadi foto lama tetap ada.
-//   4. File yang dihapus dari folder Drive ikut dihapus dari postingan (selama folder masih
-//      berisi minimal 1 foto). Foto bertanda di postingan yang tidak lagi memakai produk itu
-//      ikut dihapus. Foto yang diunggah manual (tanpa item_number) tidak pernah disentuh.
+//   4. File yang dihapus dari folder Drive ikut dihapus dari postingan. Kalau folder
+//      dikosongkan (atau dihapus), semua foto Drive produk itu dibuang dari postingan; foto
+//      non-Drive (mis. Alesha) tetap. Foto bertanda di postingan yang tidak lagi memakai produk
+//      itu ikut dihapus. Foto yang diunggah manual (tanpa item_number) tidak pernah disentuh.
 //
 // Body (POST JSON):
 //   { token, action: "sync" }        -> cron: semua user (token = IMPORT_TOKEN / app_secrets.buffer_cron_token)
@@ -187,7 +188,9 @@ async function syncUser(sb: SupabaseClient, s: Settings, deadline: number) {
     const using = postingsOf.get(n) ?? new Set<string>()
     // Foto bertanda di postingan yang tidak lagi memakai produk ini -> buang (tanpa perlu Drive).
     const orphan = rows.filter((r) => !using.has(r.posting_id))
-    if (!files.length && !orphan.length) {
+    // Folder kosong/terhapus tapi app masih punya foto dari Drive -> foto Drive itu dibuang.
+    const driveRows = rows.filter((r) => r.drive_file_id)
+    if (!files.length && !orphan.length && !driveRows.length) {
       empty++
       return
     }
@@ -223,8 +226,12 @@ async function syncUser(sb: SupabaseClient, s: Settings, deadline: number) {
         }
         changed = true
       }
-      // Foto lama (non-Drive / file sudah dihapus dari folder) hanya dibuang kalau folder berisi foto.
-      const stale = files.length ? rows.filter((r) => !r.drive_file_id || !fileIds.has(r.drive_file_id)) : []
+      // Folder berisi foto: buang foto lama (non-Drive) + foto Drive yang filenya sudah dihapus.
+      // Folder kosong: buang foto Drive saja; foto non-Drive (mis. Alesha) tetap, karena folder
+      // yang belum pernah diisi tidak boleh mengubah apa pun.
+      const stale = files.length
+        ? rows.filter((r) => !r.drive_file_id || !fileIds.has(r.drive_file_id))
+        : driveRows
       const drop = [...new Map([...stale, ...orphan].map((r) => [r.id, r])).values()]
       if (drop.length) {
         await sb.storage.from(BUCKET).remove(drop.map((r) => r.path))
