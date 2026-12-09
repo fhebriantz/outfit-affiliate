@@ -108,7 +108,7 @@ Dibuat dengan **React + Vite + TypeScript + Tailwind**, data di **Supabase** (gr
 | Bagian | Teknologi |
 |---|---|
 | Frontend | React 18, Vite 5, TypeScript, Tailwind CSS, React Router |
-| Backend/DB | Supabase (Postgres + Auth + Storage + RPC + Edge Function `import-image`) |
+| Backend/DB | Supabase (Postgres + Auth + Storage + RPC + Edge Function `import-image`, `buffer-queue`, `product-photos`) |
 | Server render | `@napi-rs/canvas` di Vercel (`/api/carousel`) |
 | Drive | Google Apps Script web app (`drive-bridge/Code.gs`) |
 | Lain | piexifjs (EXIF), Web Share API, Canvas API |
@@ -127,6 +127,7 @@ Daftar di [supabase.com](https://supabase.com) → **New project** (region terde
 ### 2b. Edge Function & extension (untuk otomasi)
 - Deploy [`supabase/functions/import-image`](supabase/functions/import-image/index.ts) dengan **Verify JWT mati**, lalu buat secret `IMPORT_TOKEN` (string acak). Dipakai `/api/carousel` dan otomasi Claude untuk memasukkan gambar ke postingan.
 - Aktifkan extension **`pg_net`** (Database → Extensions).
+- Deploy [`supabase/functions/product-photos`](supabase/functions/product-photos/index.ts) (Verify JWT mati) lalu jadwalkan pg_cron tiap jam (`37 * * * *`, body `{action:"sync", token: app_secrets.buffer_cron_token}`, pola sama dengan `buffer-queue-fill`). Tiap produk punya folder Drive `Foto Produk/<kode item>` (dibuat otomatis); foto di folder itu masuk ke semua postingan yang memakai produk tsb dan menggantikan foto bertanda (`images.item_number`). Tombol manual: **Pengaturan → Foto produk dari Google Drive**. Butuh `Code.gs` versi dengan action `product_index`/`product_ensure`.
 
 ### 2c. Jembatan Google Drive
 Buat proyek Apps Script, paste [`drive-bridge/Code.gs`](drive-bridge/Code.gs), isi `TOKEN` sendiri (jangan di-commit), **Deploy → Web app** (Execute as: Me, Access: Anyone). Isi URL + token di app → **Pengaturan → Simpan otomatis ke Google Drive**.
@@ -296,7 +297,7 @@ Kalau proyek Supabase lama tidak bisa dibuka lagi, ikuti [`supabase/MIGRASI.md`]
 ## Struktur kode
 ```
 supabase/schema.sql      DDL + RLS + bucket Storage + RPC reserve_item_numbers, export_backup, restore_backup
-supabase/functions/      Edge Function import-image (token via secret IMPORT_TOKEN)
+supabase/functions/      Edge Function import-image, buffer-queue, product-photos (token via secret IMPORT_TOKEN)
 supabase/MIGRASI.md      Panduan pindah ke proyek Supabase baru
 drive-bridge/Code.gs     Apps Script: simpan hasil ke Drive + backup/restore DB (token placeholder)
 api/carousel.js          Serverless: render sampul + katalog (opsional simpan ke Drive)

@@ -13,7 +13,10 @@
  *   { token, action:"generates_get", label } -> ambil foto hasil <label>.jpg/.png dari folder Generates
  *   (base64), dipakai halaman Variasi untuk konten recap tanpa generate baru.
  *   { token, action:"post_files", label } -> daftar file di Generate/<label> ({id,name,mime,size}), untuk antrian Buffer.
- *   { token, action:"file_get", id } -> isi 1 file (base64), hanya file di folder Generate/Generates.
+ *   { token, action:"file_get", id } -> isi 1 file (base64), hanya file di folder Generate/Generates/Foto Produk.
+ *   { token, action:"product_index" } -> semua folder produk di "Foto Produk" + isinya, dalam 1 panggilan.
+ *   { token, action:"product_ensure", folders:[{name, text}] } -> buat folder produk yang belum ada (+ link-shopee.txt).
+ *   { token, action:"product_migrate" } -> pindahkan folder kode item (mis. "B 130") dari Generate ke "Foto Produk".
  *   File yang sama ditimpa (setContent), jadi id/link tetap dan Drive menyimpan riwayat versinya.
  * Response: { ok, folderId, folderUrl, files: [{ name, id, url }] }
  */
@@ -22,6 +25,8 @@ const GENERATE_FOLDER_ID = '1Bu2mST_e5F4T5msOREfJ8i16p8c5xMWR';
 const GENERATES_SHARED_ID = '1MFGpgUgTtOhbhcqs76xc0MlShbltXVKW';
 const BACKUP_FOLDER_NAME = 'ziyafits-backup-db'; // dibuat otomatis di My Drive
 const BACKUP_NAMES = ['ziyafits-db.json', 'ziyafits-db-sebelum-restore.json'];
+const PRODUCT_FOLDER_NAME = 'Foto Produk'; // dibuat otomatis di My Drive; isinya folder per kode item
+const PRODUCT_CODE_RE = /^[A-Z] \d{3}$/;   // nama folder produk, mis. "B 130"
 
 function doPost(e) {
   try {
@@ -33,6 +38,9 @@ function doPost(e) {
     if (body.action === 'generates_get') return out(generatesGet(body));
     if (body.action === 'post_files') return out(postFiles(body));
     if (body.action === 'file_get') return out(fileGet(body));
+    if (body.action === 'product_index') return out(productIndex());
+    if (body.action === 'product_ensure') return out(productEnsure(body));
+    if (body.action === 'product_migrate') return out(productMigrate());
     const label = String(body.label || '').trim();
     if (!/^[A-Za-z0-9 _-]{1,40}$/.test(label)) return out({ ok: false, error: 'label tidak valid' });
     const files = Array.isArray(body.files) ? body.files.slice(0, 10) : [];
@@ -66,14 +74,18 @@ function doPost(e) {
   }
 }
 
-// File hanya boleh diubah/dibaca kalau ada di folder Generates atau Generate/<label>.
+// File hanya boleh diubah/dibaca kalau ada di folder Generates, Generate/<label>, atau Foto Produk/<kode>.
 function allowed(file) {
+  const productRootId = productRoot().getId();
   const ps = file.getParents();
   while (ps.hasNext()) {
     const p = ps.next();
     if (p.getId() === GENERATES_SHARED_ID) return true;
     const gp = p.getParents();
-    while (gp.hasNext()) if (gp.next().getId() === GENERATE_FOLDER_ID) return true;
+    while (gp.hasNext()) {
+      const id = gp.next().getId();
+      if (id === GENERATE_FOLDER_ID || id === productRootId) return true;
+    }
   }
   return false;
 }
@@ -184,6 +196,72 @@ function fileGet(body) {
   if (f.getSize() > 45 * 1024 * 1024) return { ok: false, error: 'file terlalu besar (maks 45 MB)' };
   const blob = f.getBlob();
   return { ok: true, name: f.getName(), mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+// ---------- Foto produk (folder per kode item) ----------
+function productRoot() {
+  const it = DriveApp.getRootFolder().getFoldersByName(PRODUCT_FOLDER_NAME);
+  return it.hasNext() ? it.next() : DriveApp.getRootFolder().createFolder(PRODUCT_FOLDER_NAME);
+}
+
+// { token, action:"product_index" } -> { ok, folders:[{ name, id, files:[{id,name,mime,size,updated}] }] }
+function productIndex() {
+  const folders = [];
+  const it = productRoot().getFolders();
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.isTrashed()) continue;
+    const files = [];
+    const fi = f.getFiles();
+    while (fi.hasNext()) {
+      const x = fi.next();
+      if (x.isTrashed()) continue;
+      files.push({ id: x.getId(), name: x.getName(), mime: x.getMimeType(), size: x.getSize(), updated: x.getLastUpdated().toISOString() });
+    }
+    folders.push({ name: f.getName(), id: f.getId(), files: files });
+  }
+  return { ok: true, rootId: productRoot().getId(), folders: folders };
+}
+
+// { token, action:"product_ensure", folders:[{name, text}] } -> buat folder yang belum ada + link-shopee.txt
+function productEnsure(body) {
+  const root = productRoot();
+  const created = [];
+  const errors = [];
+  (body.folders || []).slice(0, 100).forEach(function (x) {
+    const name = String(x.name || '').trim();
+    if (!PRODUCT_CODE_RE.test(name)) { errors.push({ name: name, error: 'nama tidak valid' }); return; }
+    if (root.getFoldersByName(name).hasNext()) return;
+    const f = root.createFolder(name);
+    if (x.text) f.createFile('link-shopee.txt', String(x.text).slice(0, 2000), 'text/plain');
+    created.push(name);
+  });
+  return { ok: true, created: created, errors: errors };
+}
+
+// { token, action:"product_migrate" } -> pindahkan Generate/<kode item> ke Foto Produk (gabung kalau sudah ada)
+function productMigrate() {
+  const root = productRoot();
+  const moved = [];
+  const merged = [];
+  const it = DriveApp.getFolderById(GENERATE_FOLDER_ID).getFolders();
+  while (it.hasNext()) {
+    const f = it.next();
+    const name = f.getName();
+    if (f.isTrashed() || !PRODUCT_CODE_RE.test(name)) continue;
+    const ex = root.getFoldersByName(name);
+    if (!ex.hasNext()) { f.moveTo(root); moved.push(name); continue; }
+    const dest = ex.next();
+    const fi = f.getFiles();
+    while (fi.hasNext()) {
+      const x = fi.next();
+      if (x.getName() === 'link-shopee.txt' && dest.getFilesByName('link-shopee.txt').hasNext()) x.setTrashed(true);
+      else x.moveTo(dest);
+    }
+    f.setTrashed(true);
+    merged.push(name);
+  }
+  return { ok: true, moved: moved, merged: merged };
 }
 
 function out(obj) {
