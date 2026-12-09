@@ -43,6 +43,14 @@ const STATUS_LABEL: Record<string, string> = {
   posted: 'Sudah posting',
 }
 
+function stored(key: string, fallback: string): string {
+  try {
+    return localStorage.getItem('dash.' + key) || fallback
+  } catch {
+    return fallback
+  }
+}
+
 export default function DashboardPage() {
   const { user } = useAuth()
   const { toast } = useToast()
@@ -50,10 +58,10 @@ export default function DashboardPage() {
   const [postings, setPostings] = useState<Posting[]>([])
   const [itemsByPosting, setItemsByPosting] = useState<Record<string, Item[]>>({})
   const [imagesByPosting, setImagesByPosting] = useState<Record<string, PostingImage[]>>({})
-  const [filter, setFilter] = useState<StageFilter>('all')
+  const [filter, setFilter] = useState<StageFilter>(() => stored('filter', 'all') as StageFilter)
   const [query, setQuery] = useState('')
-  const [accountFilter, setAccountFilter] = useState<'all' | Account>('all')
-  const [statusFilter, setStatusFilter] = useState<'all' | PostingStatus>('all')
+  const [accountFilter, setAccountFilter] = useState<'all' | Account>(() => stored('account', 'all') as 'all' | Account)
+  const [statusFilter, setStatusFilter] = useState<'all' | PostingStatus>(() => stored('status', 'all') as 'all' | PostingStatus)
   const [limit, setLimit] = useState(30)
   const [showArchived, setShowArchived] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -98,6 +106,17 @@ export default function DashboardPage() {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Ingat pilihan filter di perangkat ini.
+  useEffect(() => {
+    try {
+      localStorage.setItem('dash.filter', filter)
+      localStorage.setItem('dash.account', accountFilter)
+      localStorage.setItem('dash.status', statusFilter)
+    } catch {
+      /* abaikan */
+    }
+  }, [filter, accountFilter, statusFilter])
 
   // Reset jumlah yang ditampilkan saat filter/pencarian berubah.
   useEffect(() => setLimit(30), [filter, query, accountFilter, statusFilter])
