@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useToast } from '../context/ToastContext'
-import { BUFFER_STATUS_LABEL, formatDue, sendPostingToBuffer } from '../lib/buffer'
+import { BUFFER_STATUS_LABEL, formatDue, postStateLabel, sendPostingToBuffer, syncPostingFromBuffer } from '../lib/buffer'
 import { getPosting } from '../lib/db'
 import type { Posting } from '../lib/types'
 
@@ -25,6 +25,7 @@ export default function BufferPanel({
 }) {
   const { toast } = useToast()
   const [sending, setSending] = useState(false)
+  const [syncing, setSyncing] = useState(false)
   const status = posting.buffer_status ?? null
   const media = posting.buffer_media ?? 'carousel'
   const label = posting.label ?? '<label>'
@@ -53,6 +54,19 @@ export default function BufferPanel({
       toast(e instanceof Error ? e.message : 'Gagal kirim ke Buffer', 'err')
     } finally {
       setSending(false)
+    }
+  }
+
+  async function syncNow() {
+    setSyncing(true)
+    try {
+      const r = await syncPostingFromBuffer(posting.id)
+      onReload(await getPosting(posting.id))
+      toast(r.status === 'terkirim' ? 'Sinkron: semua post sudah selesai di Buffer' : 'Jadwal disamakan dengan Buffer')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal sinkron dari Buffer', 'err')
+    } finally {
+      setSyncing(false)
     }
   }
 
@@ -122,6 +136,7 @@ export default function BufferPanel({
             <li key={p.post_id}>
               {SERVICE_LABEL[p.service] ?? p.service}: {formatDue(p.due_at)}
               {p.notification ? ' · notifikasi ke HP' : ' · otomatis'}
+              {postStateLabel(p) && <span className="text-gray-500"> · {postStateLabel(p)}</span>}
             </li>
           ))}
         </ul>
@@ -151,10 +166,16 @@ export default function BufferPanel({
             {sending ? 'Mengirim…' : 'Kirim ke antrian sekarang'}
           </button>
         )}
+        {(status === 'antri' || status === 'terkirim') && (posting.buffer_posts ?? []).length > 0 && (
+          <button onClick={syncNow} disabled={syncing} className="btn-secondary">
+            {syncing ? 'Menyinkron…' : 'Sinkron dari Buffer'}
+          </button>
+        )}
       </div>
       <p className="text-xs text-gray-400">
         Postingan siap dikirim otomatis tiap jam (urut waktu ditandai) sampai batas antrian di Pengaturan. Untuk
-        menghapus/mengubah jadwal yang sudah masuk, buka app Buffer.
+        menghapus/mengubah jadwal yang sudah masuk, buka app Buffer; perubahannya ikut tersinkron tiap jam atau
+        lewat tombol Sinkron dari Buffer.
       </p>
     </section>
   )

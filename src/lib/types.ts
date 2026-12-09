@@ -7,6 +7,10 @@ export interface BufferSentPost {
   post_id: string
   due_at: string | null
   notification: boolean
+  /** Hasil sinkron terakhir dari Buffer: scheduled | sending | sent | error | removed | ... */
+  state?: string
+  sent_at?: string | null
+  synced_at?: string
 }
 
 export interface BufferChannelCfg {
