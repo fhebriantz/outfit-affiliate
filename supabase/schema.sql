@@ -85,6 +85,8 @@ alter table public.postings add column if not exists buffer_ready_at timestamptz
 alter table public.postings add column if not exists buffer_sent_at timestamptz;
 alter table public.postings add column if not exists buffer_posts jsonb;      -- [{channel_id, service, post_id, due_at, notification}]
 alter table public.postings add column if not exists buffer_error text;
+-- Akun tujuan (ziyafits | dyafits | oyafits); null = ziyafits. Penyimpanan sementara file Buffer ada di akhir file ini.
+alter table public.postings add column if not exists account text;
 -- Video final di Drive Generate/<label> (diisi saat upload video dari app). null/0 = belum ada.
 alter table public.postings add column if not exists video_count int;
 alter table public.settings add column if not exists buffer_api_key text;     -- API key Buffer (tidak ikut backup)
@@ -313,3 +315,24 @@ on conflict (name) do nothing;
 --       headers := '{"Content-Type":"application/json"}'::jsonb,
 --       timeout_milliseconds := 150000)
 --   $$);
+
+-- ---------- Penyimpanan sementara file untuk Buffer ----------
+-- Bucket privat untuk sampul/katalog/video yang dikirim ke Buffer.
+-- Edge Function menghapus file setelah terkirim ke Buffer.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('buffer-media', 'buffer-media', false, 52428800)
+on conflict (id) do nothing;
+
+drop policy if exists "buffer_media_select_own" on storage.objects;
+drop policy if exists "buffer_media_insert_own" on storage.objects;
+drop policy if exists "buffer_media_update_own" on storage.objects;
+drop policy if exists "buffer_media_delete_own" on storage.objects;
+
+create policy "buffer_media_select_own" on storage.objects for select to authenticated
+  using (bucket_id = 'buffer-media' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "buffer_media_insert_own" on storage.objects for insert to authenticated
+  with check (bucket_id = 'buffer-media' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "buffer_media_update_own" on storage.objects for update to authenticated
+  using (bucket_id = 'buffer-media' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "buffer_media_delete_own" on storage.objects for delete to authenticated
+  using (bucket_id = 'buffer-media' and (storage.foldername(name))[1] = auth.uid()::text);

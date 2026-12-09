@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useToast } from '../context/ToastContext'
 import { fetchBufferChannels, fillBufferQueue, NOTIFICATION_SERVICES } from '../lib/buffer'
+import { ACCOUNTS, channelAccount } from '../lib/accounts'
 import { getSettings, saveSettings } from '../lib/db'
 import type { BufferChannelCfg } from '../lib/types'
 
@@ -47,6 +48,7 @@ export default function BufferSettingsCard({ userId }: { userId: string }) {
             enabled: old.get(c.id)?.enabled ?? true,
             // Default: TikTok notifikasi (lagu & label AI dari HP), lainnya otomatis.
             notification: old.get(c.id)?.notification ?? c.service === 'tiktok',
+            account: old.get(c.id)?.account ?? channelAccount({ name: c.name }),
           })),
       )
       toast(`${r.channels.length} channel ditemukan. Jangan lupa Simpan.`)
@@ -126,6 +128,19 @@ export default function BufferSettingsCard({ userId }: { userId: string }) {
                 <input type="checkbox" checked={c.enabled} onChange={(e) => patch(c.id, { enabled: e.target.checked })} />
                 {SERVICE_LABEL[c.service] ?? c.service} · {c.name}
               </label>
+              <select
+                className="input w-auto py-1 text-xs"
+                value={channelAccount(c) ?? ''}
+                onChange={(e) => patch(c.id, { account: e.target.value || null })}
+                title="Akun tujuan channel ini"
+              >
+                <option value="">(akun belum dipilih)</option>
+                {ACCOUNTS.map((a) => (
+                  <option key={a} value={a}>
+                    Akun @{a}
+                  </option>
+                ))}
+              </select>
               {NOTIFICATION_SERVICES.includes(c.service) ? (
                 <select
                   className="input w-auto py-1 text-xs"
@@ -154,7 +169,8 @@ export default function BufferSettingsCard({ userId }: { userId: string }) {
         />
         <p className="mt-1 text-xs text-gray-400">
           Paket gratis Buffer menampung ±10 post terjadwal per channel, jadi antrian diisi sedikit demi sedikit.
-          Satu postingan = 1 post di tiap channel aktif.
+          Satu postingan dikirim ke channel aktif milik akun tujuannya (dipilih per postingan); channel tanpa akun
+          tidak dipakai.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">

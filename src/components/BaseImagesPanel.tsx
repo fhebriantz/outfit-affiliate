@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { baseAccount, loadBaseAccounts, type Account, type BaseAccountMap } from '../lib/accounts'
 
 // Link workflow "Ganti Outfit" di RunningHub.
 const RUNNINGHUB_URL =
@@ -8,8 +9,10 @@ const RUNNINGHUB_URL =
 // - Section collapse (default tertutup) -> gambar baru di-load saat dibuka, jadi halaman ringan.
 // - Klik thumbnail -> popup/lightbox.
 // - Unduh memakai link langsung ke file asli -> kualitas 1:1, TANPA kompres.
-export default function BaseImagesPanel() {
+export default function BaseImagesPanel({ account }: { account?: Account }) {
   const [files, setFiles] = useState<string[]>([])
+  const [baseMap, setBaseMap] = useState<BaseAccountMap>({})
+  const [showAll, setShowAll] = useState(false)
   const [open, setOpen] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
 
@@ -18,6 +21,10 @@ export default function BaseImagesPanel() {
       .then((r) => (r.ok ? r.json() : []))
       .then((list) => setFiles(Array.isArray(list) ? list : []))
       .catch(() => setFiles([]))
+  }, [])
+
+  useEffect(() => {
+    loadBaseAccounts().then(setBaseMap)
   }, [])
 
   // Tutup popup dengan tombol Escape.
@@ -29,6 +36,10 @@ export default function BaseImagesPanel() {
   }, [preview])
 
   const urlOf = (name: string) => `/base/${encodeURIComponent(name)}`
+  // Nomor "Base N" tetap urutan di manifest; yang ditampilkan hanya base milik akun postingan ini.
+  const visible = files
+    .map((name, i) => ({ name, i }))
+    .filter(({ name }) => showAll || !account || baseAccount(name, baseMap) === account)
 
   return (
     <section className="card space-y-3">
@@ -39,7 +50,11 @@ export default function BaseImagesPanel() {
         >
           <span className="text-gray-400">{open ? '▾' : '▸'}</span>
           Gambar dasar (ganti outfit)
-          {files.length > 0 && <span className="text-sm font-normal text-gray-400">({files.length})</span>}
+          {files.length > 0 && (
+            <span className="text-sm font-normal text-gray-400">
+              ({visible.length}{account ? ` · @${account}` : ''})
+            </span>
+          )}
         </button>
         <a href={RUNNINGHUB_URL} target="_blank" rel="noreferrer" className="btn-primary text-xs">
           Buka RunningHub ↗
@@ -51,13 +66,19 @@ export default function BaseImagesPanel() {
           <p className="text-xs text-gray-500">
             Klik gambar untuk perbesar. Unduh = kualitas asli tanpa kompres, lalu upload ke RunningHub.
           </p>
-          {files.length === 0 ? (
+          {account && (
+            <label className="flex items-center gap-2 text-xs text-gray-600">
+              <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
+              Tampilkan base semua akun
+            </label>
+          )}
+          {visible.length === 0 ? (
             <p className="text-sm text-gray-400">
               Belum ada gambar di <code>public/base</code>.
             </p>
           ) : (
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {files.map((name, i) => (
+              {visible.map(({ name, i }) => (
                 <div key={name} className="space-y-1">
                   <button
                     onClick={() => setPreview(name)}
