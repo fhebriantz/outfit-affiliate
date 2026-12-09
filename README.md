@@ -315,6 +315,8 @@ Jalan tiap jam menit 37 (cron) atau **Pengaturan → Foto produk dari Google Dri
 - **Produk dihapus dari daftar item sebuah postingan** → foto bertanda produk itu di postingan tsb dibuang.
 - Format: JPG/PNG/WEBP (WEBP disimpan apa adanya). Idempoten (index unik `posting_id + drive_file_id`); batas waktu 110 dtk per run, sisanya lanjut di run berikutnya.
 
+**Ekstensi Chrome + skrip impor:** [`chrome-extension/`](chrome-extension/README.md) menambah tombol **📷 Foto produk** di halaman produk Shopee untuk mengunduh foto terpilih dengan nama `{shop_id}_{item_id}_{id gambar}`; [`scripts/import-foto-produk.mjs`](scripts/import-foto-produk.mjs) memetakan file itu ke kode item lewat `items.source_link`, mengunggahnya ke `Foto Produk/<kode>`, lalu menjalankan sinkron.
+
 **Tempel (Ctrl+V) vs folder Drive:** dua-duanya tampil di galeri yang sama. Tempel = per postingan, otomatis dikompres ke JPG, tidak bertanda. Folder Drive = per produk, menyebar ke semua postingan. Jangan isi produk yang sama di postingan yang sama lewat dua cara (foto dobel).
 
 ---
@@ -388,6 +390,8 @@ Kalau proyek Supabase lama tidak bisa dibuka lagi, ikuti [`supabase/MIGRASI.md`]
 supabase/schema.sql      DDL + RLS + bucket Storage + RPC reserve_item_numbers, export_backup, restore_backup
 supabase/functions/      Edge Function import-image, buffer-queue (antrian + sinkron Buffer), product-photos (foto produk dari Drive); token via secret IMPORT_TOKEN
 supabase/MIGRASI.md      Panduan pindah ke proyek Supabase baru
+chrome-extension/        Ekstensi Chrome: unduh foto produk Shopee dengan nama {shop}_{item}_{id}
+scripts/import-foto-produk.mjs  Impor hasil ekstensi ke Drive Foto Produk/<kode> + sinkron
 drive-bridge/Code.gs     Apps Script: simpan hasil ke Drive, backup/restore DB, file Buffer, folder Foto Produk (token placeholder)
 api/carousel.js          Serverless: render sampul + katalog (opsional simpan ke Drive)
 api/_carousel-layout.js  Tata letak carousel (dipakai server & browser)
