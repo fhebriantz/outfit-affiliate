@@ -1,16 +1,31 @@
 {
   "manifest_version": 3,
   "name": "Foto Produk Shopee (Outfit Affiliate)",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Unduh foto produk Shopee dengan nama file {shop_id}_{item_id}_{id gambar} supaya bisa dipetakan ke kode item di app.",
-  "permissions": ["downloads", "storage"],
-  "host_permissions": ["https://shopee.co.id/*"],
-  "background": { "service_worker": "background.js" },
+  "permissions": [
+    "downloads",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://shopee.co.id/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["https://shopee.co.id/*"],
-      "js": ["content.js"],
+      "matches": [
+        "https://shopee.co.id/*"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "action": {
+    "default_title": "Foto produk Shopee (klik di halaman produk)"
+  }
 }

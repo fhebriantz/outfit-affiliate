@@ -39,3 +39,15 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   })
   return true // suggest dipanggil async
 })
+
+// Klik ikon ekstensi di toolbar -> buka panel. Kalau tab dibuka sebelum ekstensi dipasang
+// (content script belum ada), suntikkan dulu.
+chrome.action.onClicked.addListener(async (tab) => {
+  if (!tab.id || !/^https:\/\/shopee\.co\.id\//.test(tab.url ?? '')) return
+  try {
+    await chrome.tabs.sendMessage(tab.id, { type: 'open' })
+  } catch {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] })
+    await chrome.tabs.sendMessage(tab.id, { type: 'open' })
+  }
+})

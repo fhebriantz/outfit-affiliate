@@ -1,6 +1,8 @@
 // Content script halaman Shopee: tombol "Foto produk" -> panel pilih gambar -> unduh.
 // Tidak ada otomatisasi: hanya membaca gambar yang sudah tampil di halaman saat kamu klik.
 ;(() => {
+  if (window.__fotoProdukShopee) return // sudah dipasang (mis. disuntik ulang dari ikon toolbar)
+  window.__fotoProdukShopee = true
   const CDN = /https?:\/\/[^"'()\s,]*?(?:susercontent\.com|cf\.shopee\.co\.id)\/file\/([A-Za-z0-9_-]+)/g
   let panel = null
   let button = null
@@ -130,13 +132,20 @@
     if (button) return
     button = el(
       'button',
-      'position:fixed;right:20px;bottom:90px;z-index:2147483646;border:0;border-radius:999px;padding:12px 16px;' +
+      'position:fixed;left:20px;bottom:20px;z-index:2147483647;border:0;border-radius:999px;padding:12px 16px;' +
         'background:#ee4d2d;color:#fff;font:600 14px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.3);cursor:pointer',
       '📷 Foto produk',
     )
     button.onclick = openPanel
     document.body.append(button)
   }
+
+  chrome.runtime.onMessage.addListener((msg, _s, reply) => {
+    if (msg?.type !== 'open') return
+    if (productKey(location.href)) openPanel()
+    else alert('Buka halaman produk Shopee dulu (alamat berisi -i.<toko>.<item> atau /product/<toko>/<item>).')
+    reply({ ok: true })
+  })
 
   // Shopee = SPA: pantau perubahan URL.
   setInterval(() => {
