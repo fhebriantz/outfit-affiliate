@@ -356,3 +356,31 @@ export function matchStageFilter(stage: PostingStage, filter: StageFilter): bool
       return true
   }
 }
+
+const TITLE_VARIANTS = [
+  '( SPILL OUTFIT DI CAPTION 👇 )',
+  '( DETAIL OUTFIT ADA DI CAPTION 👇 )',
+  '( CEK OUTFIT LENGKAP DI CAPTION 👇 )',
+  '( LIST OUTFIT DI CAPTION 👇 )',
+  '( NAMA PRODUK LENGKAP DI CAPTION 👇 )',
+]
+
+/**
+ * Variasi caption supaya postingan yang sama di akun lain tidak terbaca duplikat:
+ * judul diganti ke varian lain dan urutan hashtag diacak sedikit (deterministik per akun).
+ */
+export function varyCaptionFields(
+  title: string | null | undefined,
+  hashtags: string | null | undefined,
+  seed: number,
+): { title: string; hashtags: string } {
+  const cur = (title ?? '').trim()
+  const pool = TITLE_VARIANTS.filter((t) => t !== cur)
+  const newTitle = pool[seed % pool.length]
+  const tags = (hashtags ?? '').split(/\s+/).filter(Boolean)
+  if (tags.length > 1) {
+    const k = (seed % (tags.length - 1)) + 1
+    tags.push(...tags.splice(0, k)) // putar urutan
+  }
+  return { title: newTitle, hashtags: tags.join(' ') }
+}
