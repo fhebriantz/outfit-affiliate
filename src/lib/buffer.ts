@@ -35,6 +35,11 @@ export function sendPostingToBuffer(postingId: string) {
   return call<{ status: string; sent: BufferSentPost[]; errors: string[] }>({ action: 'send', posting_id: postingId })
 }
 
+/** Samakan jadwal/status 1 postingan dengan Buffer (jadwal yang digeser di Buffer ikut tersimpan). */
+export function syncPostingFromBuffer(postingId: string) {
+  return call<{ status: BufferStatus; posts: BufferSentPost[] }>({ action: 'sync', posting_id: postingId })
+}
+
 export function fillBufferQueue() {
   return call<{ pending: number; results: unknown[] }>({ action: 'fill' })
 }
@@ -46,8 +51,24 @@ export const BUFFER_STATUS_LABEL: Record<BufferStatus, string> = {
   siap: 'Siap posting (menunggu antrian)',
   mengirim: 'Sedang dikirim ke Buffer…',
   antri: 'Di antrian Buffer',
-  terkirim: 'Jam posting sudah lewat',
+  terkirim: 'Selesai di Buffer',
   gagal: 'Gagal dikirim ke Buffer',
+}
+
+/** Keterangan status 1 post hasil sinkron Buffer. */
+export function postStateLabel(p: BufferSentPost): string {
+  switch (p.state) {
+    case 'sent':
+      return p.sent_at ? `terkirim ${formatDue(p.sent_at)}` : 'terkirim'
+    case 'removed':
+      return 'selesai / dihapus dari Buffer'
+    case 'error':
+      return 'error di Buffer'
+    case 'sending':
+      return 'sedang dikirim'
+    default:
+      return ''
+  }
 }
 
 export function formatDue(iso: string | null): string {

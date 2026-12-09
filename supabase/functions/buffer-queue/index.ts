@@ -19,6 +19,11 @@ import { decodeBase64 } from 'jsr:@std/encoding@1/base64'
 //   { action: "fill" }            + JWT user     -> isi antrian milik user ini
 //   { action: "send", posting_id } + JWT user    -> kirim 1 postingan sekarang ke antrian Buffer
 //   { action: "channels" }        + JWT user     -> daftar channel Buffer (untuk halaman Pengaturan)
+//   { action: "sync", posting_id } + JWT user    -> samakan jadwal/status 1 postingan dengan Buffer
+//
+// Sinkron: tiap fill (cron/tombol), postingan "antri" dicek ke Buffer. Jadwal yang digeser
+// di Buffer ikut tersimpan; postingan jadi "terkirim" kalau semua post-nya sudah terkirim
+// atau hilang dari Buffer (post mode notifikasi hilang setelah selesai).
 //
 // Deploy: Edge Function "buffer-queue", verify_jwt = false (JWT dicek di sini).
 // API key Buffer disimpan per user di settings.buffer_api_key (dilindungi RLS,
@@ -75,6 +80,10 @@ interface SentPost {
   post_id: string
   due_at: string | null
   notification: boolean
+  /** Hasil sinkron terakhir dari Buffer: scheduled | sending | sent | error | draft | needs_approval | removed. */
+  state?: string
+  sent_at?: string | null
+  synced_at?: string
 }
 
 // ---------- Buffer API ----------
@@ -205,6 +214,46 @@ async function createPost(
   return { channel_id: ch.id, service: ch.service, post_id: res.post.id, due_at: res.post.dueAt, notification }
 }
 
+// ---------- Sinkron jadwal/status dari Buffer ----------
+
+const GET_POST = 'query($input: PostInput!) { post(input: $input) { status dueAt sentAt } }'
+
+/** Ambil kondisi terbaru 1 post. Post yang dihapus/hilang di Buffer -> state "removed". */
+async function syncSentPost(key: string, sp: SentPost): Promise<SentPost> {
+  const now = new Date().toISOString()
+  try {
+    const d = await gql(key, GET_POST, { input: { id: sp.post_id } })
+    const post = d.post as { status: string; dueAt: string | null; sentAt: string | null } | null
+    if (!post) return { ...sp, state: 'removed', synced_at: now }
+    return { ...sp, due_at: post.dueAt ?? sp.due_at, state: post.status, sent_at: post.sentAt, synced_at: now }
+  } catch (e) {
+    // Post TikTok/IG mode notifikasi hilang dari Buffer setelah selesai; dihapus manual juga begini.
+    if (/not found/i.test(String(e))) return { ...sp, state: 'removed', synced_at: now }
+    throw e
+  }
+}
+
+const postDone = (sp: SentPost) => sp.state === 'sent' || sp.state === 'removed'
+
+/**
+ * Samakan jadwal & status postingan "antri"/"terkirim" dengan Buffer.
+ * Postingan jadi "terkirim" kalau semua post-nya sudah terkirim atau hilang dari Buffer.
+ */
+async function syncPosting(sb: SupabaseClient, key: string, p: PostingRow) {
+  const posts = p.buffer_posts ?? []
+  if (!posts.length) return { posting: p.label, status: p.buffer_status, posts }
+  const synced: SentPost[] = []
+  for (const sp of posts) synced.push(await syncSentPost(key, sp))
+  const status = synced.every(postDone) ? 'terkirim' : 'antri'
+  const errors = synced.filter((x) => x.state === 'error').map((x) => `${x.service}: post error di Buffer`)
+  await sb
+    .from('postings')
+    .update({ buffer_status: status, buffer_posts: synced, buffer_error: errors.length ? errors.join(' | ') : null })
+    .eq('id', p.id)
+    .in('buffer_status', ['antri', 'terkirim'])
+  return { posting: p.label, status, posts: synced }
+}
+
 // ---------- Drive (Apps Script) ----------
 async function bridge(s: SettingsRow, payload: Json) {
   if (!s.drive_bridge_url || !s.drive_bridge_token) throw new Error('Jembatan Drive belum diisi di Pengaturan')
@@ -323,13 +372,21 @@ async function fillFor(sb: SupabaseClient, s: SettingsRow) {
     .select('id,user_id,label,hook,buffer_status,buffer_media,buffer_caption,buffer_posts')
     .eq('user_id', s.user_id)
     .in('buffer_status', ['antri', 'mengirim'])
-  // Yang jamnya sudah lewat dianggap terkirim (mode notifikasi: tinggal diposting dari HP).
-  const done = ((queued ?? []) as PostingRow[]).filter(
-    (p) => p.buffer_status === 'antri' && lastDue(p) > 0 && lastDue(p) < now,
-  )
-  if (done.length)
-    await sb.from('postings').update({ buffer_status: 'terkirim' }).in('id', done.map((p) => p.id))
-  const pending = (queued ?? []).length - done.length
+  // Samakan jadwal & status dengan Buffer. Kalau Buffer tidak bisa dihubungi,
+  // pakai aturan lama: jam slot sudah lewat = terkirim.
+  let doneCount = 0
+  for (const p of ((queued ?? []) as PostingRow[]).filter((x) => x.buffer_status === 'antri')) {
+    try {
+      const r = await syncPosting(sb, s.buffer_api_key as string, p)
+      if (r.status === 'terkirim') doneCount++
+    } catch {
+      if (lastDue(p) > 0 && lastDue(p) < now) {
+        await sb.from('postings').update({ buffer_status: 'terkirim' }).eq('id', p.id).eq('buffer_status', 'antri')
+        doneCount++
+      }
+    }
+  }
+  const pending = (queued ?? []).length - doneCount
   const maxAhead = Math.max(1, Math.min(9, s.buffer_max_ahead ?? 3))
   const room = maxAhead - pending
   const results: unknown[] = []
@@ -432,6 +489,19 @@ Deno.serve(async (req) => {
           .eq('id', p.id)
         throw e
       }
+    }
+    if (action === 'sync') {
+      if (!settings.buffer_api_key) return json({ error: 'API key Buffer belum diisi di Pengaturan' }, 400)
+      const { data: p, error: pe } = await sb
+        .from('postings')
+        .select('id,user_id,label,hook,buffer_status,buffer_media,buffer_caption,buffer_posts')
+        .eq('id', String(body.posting_id ?? ''))
+        .eq('user_id', u.user.id)
+        .single()
+      if (pe || !p) return json({ error: 'Postingan tidak ditemukan' }, 404)
+      if (p.buffer_status !== 'antri' && p.buffer_status !== 'terkirim')
+        return json({ error: 'Postingan belum masuk antrian Buffer' }, 409)
+      return json({ ok: true, ...(await syncPosting(sb, settings.buffer_api_key, p as PostingRow)) })
     }
     if (action === 'fill') return json({ ok: true, ...(await fillFor(sb, settings)) })
     return json({ error: 'action tidak dikenal' }, 400)
