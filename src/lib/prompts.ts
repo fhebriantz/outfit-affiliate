@@ -2,8 +2,8 @@
 // outfit tertentu, jadi bisa dipakai untuk semua postingan tanpa diedit.
 
 /** Prompt try-on di Canva AI (1x generate per postingan). */
-export const PROMPT_TRYON = `Virtual try-on. The first image is the model (base photo). Keep her exactly the same: face, sunglasses, pose, hand position, body proportions, height and leg length, mirror, room, lighting and camera angle. Do not make the legs longer or the body slimmer.
-Dress her in the clothing items from the other reference images (product photos). Match each product exactly: color, pattern, print, text/logo, cut, length, fit and fabric texture. Use only the products shown; ignore price tags, text, stickers or app interface in the product photos. Replace only what the products cover: each product replaces the matching item in the base photo (hijab, top, bottom, shoes, bag). Any hijab, shoes, bag or other item in the base photo that has no matching product stays exactly as it is (same item, same color, same position). Do not add a bag or accessories that are not in the base photo or the products.
+export const PROMPT_TRYON = `Virtual try-on. The first image is the model (base photo). Keep her exactly the same: face, sunglasses, hijab, pose, hand position, body proportions, height and leg length, mirror, room, lighting and camera angle. Do not make the legs longer or the body slimmer.
+Dress her in the clothing items from the other reference images (product photos). Match each product exactly: color, pattern, print, text/logo, cut, length, fit and fabric texture. Use only the products shown; ignore price tags, text, stickers or app interface in the product photos. If a product photo shows a bag, she carries that one bag; otherwise she has no bag.
 The phone in her hand is an iPhone 15 Pro with a plain matte black case, back facing the mirror, only the square triple-camera module visible, no logo, no text, no picture on the case.
 Realistic mirror selfie, portrait 3:4, photorealistic, natural fabric folds, no extra accessories, no text, no watermark.`
 
